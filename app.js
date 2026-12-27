@@ -253,6 +253,38 @@ function safeFilename(d){
   const base=(d.title||d.head||'fishbone').toLowerCase().replace(/[^a-z0-9 _-]+/g,'').trim().replace(/\s+/g,'-').slice(0,60);
   return base||'fishbone';
 }
+
+/* ---------- optional AI check via copy-paste (no key, no server) ---------- */
+function buildAiPrompt(d){
+  return [
+'You are a pharmaceutical formulation scientist and a patient teacher.',
+'Below is my fishbone (cause-and-effect) diagram. Assess it. Do not just repeat it back.',
+'',
+'Rules:',
+'- Simple English. Short sections.',
+'- A fishbone lists POSSIBLE causes. You cannot know from this text whether a cause really matters in my lab. Never give a final verdict "matters / does not matter". Give reasoning, uncertainty, and how I could check.',
+'- Do not invent references, DOIs, or numbers. If unsure, say so.',
+'- No DoE / experiment design. Fishbone thinking only.',
+'',
+'Please answer in these sections:',
+'1. Head check: is my goal/problem clear, or does it hide a solution?',
+'2. My selected causes: for each bone, which choices look sensible, which look weak or duplicated, and why?',
+'3. Missing causes: what important possible causes did I miss? For each: bone, why it might matter, how sure you are (low/medium/high), and one simple way to check it.',
+'4. Check first: do my starred (\u2605) causes look like a sensible shortlist? What would you star instead, and why?',
+'5. One question you need from me before judging further.',
+'',
+'--- MY FISHBONE ---',
+buildTxt(d)
+  ].join('\n');
+}
+function copyTextSync(text){
+  const ta=document.createElement('textarea');
+  ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  let ok=false; try{ ok=document.execCommand('copy'); }catch(e){}
+  ta.remove(); return ok;
+}
+
 function downloadBlob(blob, filename){
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob); a.download=filename;
@@ -638,6 +670,16 @@ function renderResult(){
     :'<p class="note">No causes chosen yet. Open Edit below and tap some causes.</p>'}
   </section>
 
+
+  <section class="panel"><h2 style="margin-top:0">Ask AI to check this (optional)</h2>
+  <p>No key, no account here. A button copies a ready prompt with your whole fishbone and opens ChatGPT or Gemini — you paste it there yourself, so you see exactly what you send. AI can be wrong: treat its answer as ideas to verify, not proof.</p>
+  <div class="row">
+    <button type="button" class="btn plain" data-aicheck="https://chatgpt.com/">Copy prompt + open ChatGPT</button>
+    <button type="button" class="btn plain" data-aicheck="https://gemini.google.com/app">Copy prompt + open Gemini</button>
+    <button type="button" class="btn ghost" id="copyAiPrompt" type="button">Copy prompt only</button>
+  </div>
+  <p class="note" id="aiCopyNote" role="status"></p></section>
+
   <section class="panel"><button class="btn plain" id="laterToggle" type="button" aria-expanded="${showLater}">
     ${showLater?'Hide':'Later: record what happened (optional)'}</button>
   <p class="note">Only after lab work, and only if you want. Not needed — your lab notebook is enough.</p>
@@ -758,6 +800,19 @@ function bindResult(){
   app.querySelectorAll('[data-star]').forEach(b=>b.onclick=()=>{
     const f=findCause(b.dataset.star); if(f) f.cause.star=!f.cause.star; renderResult();
   });
+
+  app.querySelectorAll('[data-aicheck]').forEach(b=>b.onclick=()=>{
+    const ok=copyTextSync(buildAiPrompt(d));
+    const note=$('#aiCopyNote');
+    if(note) note.textContent=ok?'Prompt copied \u2713 Now paste it in the AI tab that opens.':'Copy failed in this browser \u2014 use \u201cCopy prompt only\u201d or Download list instead.';
+    window.open(b.dataset.aicheck,'_blank','noopener');
+  });
+  const cap=$('#copyAiPrompt');
+  if(cap) cap.onclick=()=>{
+    const ok=copyTextSync(buildAiPrompt(d));
+    const note=$('#aiCopyNote');
+    if(note) note.textContent=ok?'Prompt copied \u2713 Paste it into ChatGPT, Gemini, or any AI you use.':'Copy failed in this browser \u2014 use Download list instead.';
+  };
   $('#laterToggle').onclick=()=>{ showLater=!showLater; renderResult(); };
   $('#editToggle').onclick=()=>{ showEdit=!showEdit; renderResult(); };
   $('#listToggle').onclick=()=>{ showList=!showList; renderResult(); };
