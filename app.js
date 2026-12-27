@@ -1006,6 +1006,9 @@ function renderExample(){
   <div class="picwrap">${buildSvg(d)}</div>
   <div class="panel amber"><strong>★ Check first:</strong> ${stars.map(x=>esc(x.cause.name)).join(' · ')}
   <p class="note">Stars mean “look here first”, not “proven”.</p></div>
+  <section class="panel"><h2>Same example as process map (input / output)</h2>
+  <p class="note">Read left to right: middle box is the step you do, box below is inputs you control, box above is output you get and can check.</p>
+  <div class="picwrap">${buildMapSvg(d)}</div></section>
   <div class="row"><button class="btn" id="useExample" type="button">Use this example as my starting point</button></div>
   <p class="note">This creates an editable copy. Nothing is saved unless you tap Save.</p>`;
   $('#backHome').onclick=()=>{ view='home'; render(); };
