@@ -154,9 +154,9 @@ function wrapText(text, maxChars, maxLines){
 function buildSvg(d){
   const bones=d.bones;
   const maxSel=Math.max(1,...bones.map(b=>b.na?0:b.causes.filter(c=>c.selected).length));
-  const colW=215, headW=250, left=80;
+  const colW=250, headW=260, left=110;
   const width=Math.max(980, left+bones.length*colW+headW+30);
-  const half=140+maxSel*62, spineY=half+46;
+  const half=160+maxSel*68, spineY=half+50;
   const noteLines=d.note?wrapText('Note: '+d.note,118,3):[];
   const height=spineY+half+30+noteLines.length*16+34;
   const headX=width-headW-16, headY=spineY-62;
@@ -168,26 +168,29 @@ function buildSvg(d){
   s+=`<polygon points="${headX-8},${spineY-8} ${headX-8},${spineY+8} ${headX+4},${spineY}" fill="#17323b"/>`;
   bones.forEach((b,i)=>{
     const top=i%2===0, color=b.na?'#9ca3af':BONE_COLORS[i%BONE_COLORS.length];
-    const x=left+i*colW+40, endX=x+78, endY=top?spineY-half+70:spineY+half-70;
+    const x=left+i*colW+120, endX=x-95, endY=top?spineY-half+70:spineY+half-70;
     s+=`<line x1="${x}" y1="${spineY}" x2="${endX}" y2="${endY}" stroke="${color}" stroke-width="3" ${b.na?'stroke-dasharray="7 6"':''}/>`;
     const nameLines=wrapText(b.name+(b.na?' (N/A)':''),19,3);
     nameLines.forEach((ln,li)=>{
       const y=top?endY-14-(nameLines.length-1-li)*15:endY+24+li*15;
-      s+=`<text x="${endX}" y="${y}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="${color}" text-anchor="middle">${esc(ln)}</text>`;
+      s+=`<text x="${endX}" y="${y}" font-family="system-ui,sans-serif" font-size="14.5" font-weight="700" fill="${color}" text-anchor="middle">${esc(ln)}</text>`;
     });
     if(!b.na){
       const sel=b.causes.filter(c=>c.selected);
       sel.forEach((c,ci)=>{
         const label=(c.star?'★ ':'')+c.name;
-        const lines=wrapText(label,20,3);
-        // spread causes evenly along the bone, label left of its tick
+        const lines=wrapText(label,19,3);
+        // classic fishbone: bones lean toward the tail; causes spread along bone, label right of tick
         const t=(ci+1)/(sel.length+1);
-        const px=x+78*t, py=spineY+(endY-spineY)*t;
-        s+=`<line x1="${px-30}" y1="${py}" x2="${px}" y2="${py}" stroke="${color}" stroke-width="1.6"/>`;
+        const px=x-95*t, py=spineY+(endY-spineY)*t;
+        s+=`<g class="svg-cause" data-svgstar="${c.id}"><title>Tap to ${c.star?'remove star from':'star'}: ${esc(c.name)}</title>`;
+        s+=`<rect x="${px}" y="${py-19}" width="205" height="38" fill="transparent"/>`;
+        s+=`<line x1="${px}" y1="${py}" x2="${px+28}" y2="${py}" stroke="${color}" stroke-width="1.6"/>`;
         lines.forEach((ln,li)=>{
-          const y=py+4+(li-(lines.length-1)/2)*14;
-          s+=`<text x="${px-36}" y="${y}" font-family="system-ui,sans-serif" font-size="12.5" fill="#17323b" text-anchor="end">${esc(ln)}</text>`;
+          const y=py+5+(li-(lines.length-1)/2)*15;
+          s+=`<text x="${px+34}" y="${y}" font-family="system-ui,sans-serif" font-size="14" fill="#17323b">${esc(ln)}</text>`;
         });
+        s+='</g>';
       });
     }
   });
@@ -617,7 +620,7 @@ function renderResult(){
 
   <div class="picwrap" id="picWrap">${buildSvg(d)}</div>
   ${sel.length>18?'<div class="warn">This picture is dense because many causes are chosen. You can untap some in Edit below — untapped ideas stay in “More ideas”, nothing is deleted.</div>':''}
-  <p class="note">★ = check first. On a phone the picture is small — scroll sideways, enlarge it, or download it.</p>
+  <p class="note">Interactive picture: tap a cause in the picture to star / unstar it (★ = check first). On a phone the picture is small — scroll sideways, enlarge it, or download it.</p>
   ${pngError?`<div class="warn" role="alert">${esc(pngError)}</div>`:''}
   <div class="row">
     <button class="btn" id="dlPng" type="button">Download picture (PNG)</button>
@@ -749,6 +752,9 @@ function bindResult(){
       <div class="row"><button class="btn" id="mClose" type="button">Close</button></div>`,
       ()=>{ $('#mClose').onclick=closeModal; $('#mClose').focus(); }, true);
   };
+  app.querySelectorAll('[data-svgstar]').forEach(b=>b.onclick=()=>{
+    const f=findCause(b.dataset.svgstar); if(f) f.cause.star=!f.cause.star; renderResult();
+  });
   app.querySelectorAll('[data-star]').forEach(b=>b.onclick=()=>{
     const f=findCause(b.dataset.star); if(f) f.cause.star=!f.cause.star; renderResult();
   });
