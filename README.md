@@ -12,6 +12,10 @@ No account. No server. No AI. Your fishbones stay in your own browser.
 
 **Try it live:** https://niloyrans.github.io/fishbone-formulation/
 
+![Example ANP fishbone diagram](docs/example-fishbone.svg)
+
+*Example: possible causes for ANP particle size. ★ = check first. In the app, tap a cause in the picture to star or unstar it.*
+
 
 ## What it is
 
