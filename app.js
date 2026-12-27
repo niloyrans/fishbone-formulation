@@ -246,11 +246,12 @@ function buildMapSvg(d){
     return sel.flatMap(c=>wrapText((c.star?'★ ':'')+c.name,24,3));
   });
   const maxIn=Math.max(1,...inputLines.map(l=>l.length));
-  const outY=26, stepY=150, inY=225;
+  const outY=58, stepY=182, inY=257;
   const height=inY+24+maxIn*16+36;
   let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Process map: ${esc(d.head)}">`;
   s+=`<rect width="${width}" height="${height}" fill="#ffffff"/>`;
   s+=`<text x="24" y="24" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#17323b">Process map — ${esc(d.head)}</text>`;
+  s+=`<text x="24" y="46" font-family="system-ui,sans-serif" font-size="13" fill="#17323b">Read left to right. Middle box = STEP you do. Box below = INPUTS you control. Box above = OUTPUT you get and can check.</text>`;
   // start / stop
   s+=`<rect x="14" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="46" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Start</text>`;
   const stopX=left+steps.length*colW+8;
@@ -266,19 +267,21 @@ function buildMapSvg(d){
     }
     // output box above
     s+=`<rect x="${x+18}" y="${outY+14}" width="${colW-56}" height="52" rx="8" fill="#e0f2f1" stroke="${color}"/>`;
-    wrapText(mapOutput(d,bi),22,3).forEach((ln,li)=>{
-      s+=`<text x="${cx}" y="${outY+36+li*15}" font-family="system-ui,sans-serif" font-size="12.5" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
+    s+=`<text x="${x+28}" y="${outY+30}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">OUTPUT ↑</text>`;
+    wrapText(mapOutput(d,bi),22,2).forEach((ln,li)=>{
+      s+=`<text x="${cx}" y="${outY+48+li*15}" font-family="system-ui,sans-serif" font-size="12.5" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
     });
     s+=`<line x1="${cx}" y1="${stepY}" x2="${cx}" y2="${outY+66}" stroke="${color}" stroke-width="1.6"/><polygon points="${cx-5},${outY+72} ${cx+5},${outY+72} ${cx},${outY+62}" fill="${color}"/>`;
     // step box
     s+=`<rect x="${x+18}" y="${stepY}" width="${colW-56}" height="52" rx="8" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
-    wrapText(bone.name,22,3).forEach((ln,li)=>{
-      s+=`<text x="${cx}" y="${stepY+24+li*15}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
+    s+=`<text x="${x+28}" y="${stepY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">STEP ${i+1}</text>`;
+    wrapText(bone.name,22,2).forEach((ln,li)=>{
+      s+=`<text x="${cx}" y="${stepY+36+li*15}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
     });
     // inputs box below
     const inH=24+inputLines[i].length*16;
     s+=`<rect x="${x+18}" y="${inY}" width="${colW-56}" height="${inH}" rx="8" fill="#f4f8f9" stroke="${color}"/>`;
-    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">INPUTS</text>`;
+    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">INPUTS ↓ you control</text>`;
     inputLines[i].forEach((ln,li)=>{
       s+=`<text x="${x+28}" y="${inY+36+li*16}" font-family="system-ui,sans-serif" font-size="12" fill="#17323b">${esc(ln)}</text>`;
     });
@@ -765,7 +768,7 @@ function renderResult(){
 
   <section class="panel"><button class="btn plain" id="mapToggle" type="button" aria-expanded="${showMap}">
     ${showMap?'Hide process map':'Process map — input / output (optional)'}</button>
-  <p class="note">Fishbone brainstorms causes. Process map shows the same causes in step order — where each one acts and where to measure. Nothing extra to fill: it uses your fishbone.</p>
+  <p class="note">Read left to right: middle box is the step you do, box below is inputs you control, box above is output you get and can check. It uses your fishbone — nothing extra to fill.</p>
   ${showMap?`<div class="picwrap">${buildMapSvg(d)}</div>
   <div class="row">
     <button class="btn plain" id="dlMapPng" type="button">Download map picture (PNG)</button>
