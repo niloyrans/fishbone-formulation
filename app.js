@@ -1,0 +1,901 @@
+'use strict';
+/* Fishbone Formulation — simple fishbone thinking tool.
+   No server, no account, no tracking, no AI, no DoE.
+   Saved fishbones live only in this browser (localStorage), only when you tap Save. */
+const TEMPLATES = window.FISHBONE_TEMPLATES;
+const LS_KEY = 'fishbone-formulation:v1';
+const BONE_COLORS = ['#0f766e','#4f46e5','#e11d48','#d97706','#16a34a','#7c3aed','#0284c7','#c026d3'];
+const $ = (s, el=document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+const clone = o => JSON.parse(JSON.stringify(o));
+const firstSentence = s => { const m = String(s||'').match(/^[^.!?]+[.!?]?/); return m ? m[0].trim() : ''; };
+
+let view = 'home';           // home | result | example | learn
+let exampleMode = 'goal';
+let wizard = freshWizard();
+let diagram = null;          // current result diagram (unsaved draft or opened saved)
+let savedSnapshot = '';
+let confirmDeleteId = null;
+let deleteQueue = [];
+let deletingId = null;
+let duplicating = false;
+let keywordDismissedFor = '';
+
+function freshWizard() {
+  return { step:1, templateId:'anp', mode:'goal', head:'', note:'',
+           chosen:new Set(), custom:[], moreOpen:new Set(), whyOpen:new Set(), error:'' };
+}
+function templateById(id){ return TEMPLATES.find(t=>t.id===id) || TEMPLATES[0]; }
+function wizardTemplate(){ return templateById(wizard.templateId); }
+function chosenCount(){ return wizard.chosen.size + wizard.custom.length; }
+
+/* ---------- keyword matching (transparent, not AI) ---------- */
+const TEMPLATE_KEYWORDS = {
+  anp:['anp','amorphous nanoparticle','amorphous nanoparticles','nanoparticle','nanoparticles','redisperse','redispersion','lyophilise','lyophilize','antisolvent'],
+  asd:['asd','amorphous solid dispersion','solid dispersion','spray drying','spray-drying','hot melt extrusion','hot-melt','extrusion','hpmcas','pvpva'],
+  coamorphous:['co-amorphous','coamorphous','coformer','co-former'],
+  nanocrystal:['nanocrystal','nanocrystals','nanosuspension','milling','homogenisation','homogenization'],
+  tablet:['tablet','tablets','capping','lamination','compression','disintegration','hardness'],
+  capsule:['capsule','capsules','gelatin shell','hpmc shell','fill weight']
+};
+const TOPIC_KEYWORDS = [
+  ['particle size',['particle size','size','pdi','uniform']],
+  ['redispersion',['redisperse','redispersion','redisperses']],
+  ['zeta potential',['zeta']],
+  ['dissolution',['dissolution','dissolve','release']],
+  ['stability / crystals',['crystal','crystals','crystallise','crystallize','amorphous','stability','stable']],
+  ['hardness / capping',['hardness','capping','lamination','sticking']],
+  ['fill / weight',['fill weight','weight variation','content uniformity']],
+  ['flow',['flow','flowability']],
+  ['yield / recovery',['yield','recovery','loading']]
+];
+const PROBLEM_WORDS = ['problem','wrong','fail','fails','failed','large','grew','grow','grows','slow','low','high','poor','bad','crystals appear','will not','won\'t','cannot','stuck','varies','variation','became','aggregates','aggregation','crack','cracks','leak','leaks','phase separation'];
+const GOAL_WORDS = ['want','goal','target','achieve','improve','small','uniform','stable','fast','high loading','good','below','above','within','redisperses to'];
+function lev(a,b){ const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 99;
+  const d=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);
+  for(let j=0;j<=n;j++) d[0][j]=j;
+  for(let i=1;i<=m;i++) for(let j=1;j<=n;j++) d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return d[m][n]; }
+function keywordHit(text, words){
+  const hits=[];
+  for(const w of words){
+    if(text.includes(w)){ hits.push(w); continue; }
+    if(!w.includes(' ') && w.length>=5){
+      for(const tok of text.split(/[^a-z-]+/).filter(Boolean)){
+        if(lev(tok,w) <= (w.length>=9?2:1)){ hits.push(w); break; }
+      }
+    }
+  }
+  return hits;
+}
+function keywordProposal(head){
+  const text = head.trim().toLowerCase();
+  if(text.length < 8 || keywordDismissedFor === head) return null;
+  const tpl = wizardTemplate();
+  const chips = [...tpl.goalIdeas, ...tpl.problemIdeas];
+  if(chips.some(c=>c.toLowerCase()===text)) return null;
+  let best=null;
+  for(const [id,words] of Object.entries(TEMPLATE_KEYWORDS)){
+    const hits = keywordHit(text, words);
+    if(hits.length && (!best || hits.length>best.hits.length)) best={templateId:id,hits};
+  }
+  const pHits = keywordHit(text, PROBLEM_WORDS), gHits = keywordHit(text, GOAL_WORDS);
+  let mode=null;
+  if(pHits.length>gHits.length) mode='problem';
+  else if(gHits.length>pHits.length || /\d+\s*[–-]\s*\d+/.test(text)) mode='goal';
+  let topic=null;
+  for(const [name,words] of TOPIC_KEYWORDS){ if(keywordHit(text,words).length){ topic=name; break; } }
+  const newTemplate = best && best.templateId!==wizard.templateId ? best.templateId : null;
+  const newMode = mode && mode!==wizard.mode ? mode : null;
+  if(!newTemplate && !newMode) return null;   // no box unless it proposes a change
+  return { templateId:newTemplate, mode:newMode, topic,
+           matched:[...(best?best.hits:[]), ...(mode==='problem'?pHits:gHits)].slice(0,5) };
+}
+const SOLUTION_RE = /\b(because|due to|caused by|lack of|not enough|add more|use more|need more|need better|instead of|switch to|better (mixing|stabilizer|polymer|equipment|method))\b/i;
+function solutionWarning(head){ return SOLUTION_RE.test(head||''); }
+
+/* ---------- diagram helpers ---------- */
+function selectedCauses(d){ const out=[]; d.bones.forEach(b=>{ if(!b.na) b.causes.forEach(c=>{ if(c.selected) out.push({bone:b,cause:c}); }); }); return out; }
+function starredCauses(d){ return selectedCauses(d).filter(x=>x.cause.star); }
+function isDirty(){ return !!diagram && JSON.stringify(diagram)!==savedSnapshot; }
+function markClean(){ savedSnapshot = diagram ? JSON.stringify(diagram) : ''; }
+function buildFromWizard(){
+  const tpl = wizardTemplate();
+  const bones = tpl.bones.map((b,bi)=>({
+    name:b.name, prompt:b.prompt, na:false,
+    causes:b.causes.map((c,ci)=>({ id:uid(), name:c.name, why:c.why, sub:[...c.sub],
+      selected:wizard.chosen.has(bi+':'+ci), star:false, status:'', evidence:'', custom:false }))
+  }));
+  wizard.custom.forEach(cu=>{
+    bones[cu.boneIdx].causes.push({ id:uid(), name:cu.name, why:'', sub:[], selected:true, star:false, status:'', evidence:'', custom:true });
+  });
+  return { id:null, title:wizard.head.trim(), titleManual:false, head:wizard.head.trim(), note:wizard.note.trim(),
+           mode:wizard.mode, formulation:tpl.name, templateId:tpl.id, bones,
+           createdAt:null, updatedAt:null };
+}
+function buildExample(mode){
+  const tpl = templateById('anp');
+  const bones = tpl.bones.map(b=>({ name:b.name, prompt:b.prompt, na:false,
+    causes:b.causes.map((c,ci)=>({ id:uid(), name:c.name, why:c.why, sub:[...c.sub],
+      selected:ci<2, star:false, status:'', evidence:'', custom:false })) }));
+  const find = name => { for(const b of bones){ const c=b.causes.find(x=>x.name===name); if(c) return c; } return null; };
+  let head, note, stars;
+  if(mode==='goal'){
+    head='ANP particle size 100–200 nm after redispersion';
+    note='Example note: also PDI below 0.3; zeta outside +30 / −30 mV (charge-stabilised systems; polymer-stabilised particles can be stable with lower |zeta|). (Illustration only.)';
+    stars=['Drug : polymer ratio','Solvent : antisolvent ratio','Lyophilise vs spray-dry'];
+  } else {
+    head='ANP size became large after drying';
+    note='Example facts: fresh suspension 180 nm; after drying 650 nm. (Illustration only.)';
+    stars=['Drying temperature vs wet Tg','Sugar / cryoprotectant','Redispersion method'];
+  }
+  stars.forEach(n=>{ const c=find(n); if(c){ c.selected=true; c.star=true; } });
+  if(mode==='problem'){ const c=find('Drying temperature vs wet Tg');
+    if(c){ c.status='notsure'; c.evidence='Example note: comparing drying with and without sugar — not yet proven.'; } }
+  return { id:null, title:head, titleManual:false, head, note, mode, formulation:tpl.name,
+           templateId:'anp', bones, createdAt:null, updatedAt:null };
+}
+
+/* ---------- picture (SVG) ---------- */
+function wrapText(text, maxChars, maxLines){
+  const words=String(text||'').split(/\s+/).filter(Boolean); const lines=[]; let line='';
+  for(const w of words){
+    const word = w.length>maxChars ? w.slice(0,maxChars-1)+'…' : w;
+    if((line+' '+word).trim().length>maxChars){ if(line) lines.push(line); line=word; }
+    else line=(line+' '+word).trim();
+    if(lines.length===maxLines) break;
+  }
+  if(line && lines.length<maxLines) lines.push(line);
+  if(lines.length===maxLines && words.join(' ').length>lines.join(' ').length)
+    lines[maxLines-1]=lines[maxLines-1].replace(/…?$/,'…');
+  return lines.length?lines:[''];
+}
+function buildSvg(d){
+  const bones=d.bones;
+  const maxSel=Math.max(1,...bones.map(b=>b.na?0:b.causes.filter(c=>c.selected).length));
+  const colW=185, headW=250, left=70;
+  const width=Math.max(900, left+bones.length*colW+headW+30);
+  const half=150+maxSel*46, spineY=half+40;
+  const noteLines=d.note?wrapText('Note: '+d.note,118,3):[];
+  const height=spineY+half+30+noteLines.length*16+34;
+  const headX=width-headW-16, headY=spineY-62;
+  let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Fishbone diagram: ${esc(d.head)}">`;
+  s+=`<rect width="${width}" height="${height}" fill="#ffffff"/>`;
+  // tail + spine
+  s+=`<polygon points="18,${spineY-46} 18,${spineY+46} 74,${spineY}" fill="#99d5cf"/>`;
+  s+=`<line x1="60" y1="${spineY}" x2="${headX-8}" y2="${spineY}" stroke="#17323b" stroke-width="3"/>`;
+  s+=`<polygon points="${headX-8},${spineY-8} ${headX-8},${spineY+8} ${headX+4},${spineY}" fill="#17323b"/>`;
+  bones.forEach((b,i)=>{
+    const top=i%2===0, color=b.na?'#9ca3af':BONE_COLORS[i%BONE_COLORS.length];
+    const x=left+i*colW+40, endX=x+78, endY=top?spineY-half+70:spineY+half-70;
+    s+=`<line x1="${x}" y1="${spineY}" x2="${endX}" y2="${endY}" stroke="${color}" stroke-width="3" ${b.na?'stroke-dasharray="7 6"':''}/>`;
+    const nameLines=wrapText(b.name+(b.na?' (N/A)':''),19,3);
+    nameLines.forEach((ln,li)=>{
+      const y=top?endY-14-(nameLines.length-1-li)*15:endY+24+li*15;
+      s+=`<text x="${endX}" y="${y}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="${color}" text-anchor="middle">${esc(ln)}</text>`;
+    });
+    if(!b.na){
+      const sel=b.causes.filter(c=>c.selected);
+      sel.forEach((c,ci)=>{
+        const label=(c.star?'★ ':'')+c.name;
+        const lines=wrapText(label,21,3);
+        const baseY=top?spineY-26-ci*46:spineY+34+ci*46;
+        lines.forEach((ln,li)=>{
+          const y=top?baseY-(lines.length-1-li)*13:baseY+li*13;
+          s+=`<text x="${x+6}" y="${y}" font-family="system-ui,sans-serif" font-size="11.5" fill="#17323b">${esc(ln)}</text>`;
+        });
+        const tickY=top?baseY+6:baseY-8;
+        s+=`<line x1="${x+18}" y1="${tickY}" x2="${x+52}" y2="${tickY+(top?-14:14)}" stroke="${color}" stroke-width="1.6"/>`;
+      });
+    }
+  });
+  // head
+  s+=`<rect x="${headX}" y="${headY}" width="${headW}" height="124" rx="16" fill="#0f766e"/>`;
+  wrapText(d.head,28,6).forEach((ln,li)=>{
+    s+=`<text x="${headX+headW/2}" y="${headY+34+li*17}" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(ln)}</text>`;
+  });
+  let fy=height-16-noteLines.length*16;
+  noteLines.forEach(ln=>{ s+=`<text x="24" y="${fy}" font-family="system-ui,sans-serif" font-size="12" fill="#5b7180">${esc(ln)}</text>`; fy+=16; });
+  s+=`<text x="24" y="${height-14}" font-family="system-ui,sans-serif" font-size="12.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first.</text>`;
+  s+='</svg>';
+  return s;
+}
+
+/* ---------- plain-text list ---------- */
+const STATUS_LABEL={mattered:'Mattered',didnot:'Did not matter',notsure:'Not sure'};
+function buildTxt(d){
+  const L=[];
+  L.push('# Fishbone — '+d.head);
+  L.push('Making: '+d.formulation);
+  L.push('Situation: '+(d.mode==='goal'?'I have a goal — before experiments':'Something went wrong'));
+  if(d.note) L.push('Note: '+d.note);
+  L.push('');
+  L.push('Possible causes, not proven. ★ = check first. This list does not design experiments (no DoE).');
+  L.push('');
+  L.push('## Check first (not proven yet)');
+  const stars=starredCauses(d);
+  if(!stars.length) L.push('- (none starred)');
+  stars.forEach(({bone,cause})=>{
+    let line='- ★ '+cause.name+' ('+bone.name+')';
+    if(cause.status) line+=' — '+STATUS_LABEL[cause.status];
+    if(cause.evidence) line+=' — What happened: '+cause.evidence;
+    L.push(line);
+  });
+  L.push('');
+  L.push('## Causes I chose');
+  d.bones.forEach(b=>{
+    L.push('');
+    L.push('### '+b.name+(b.na?' (not applicable)':''));
+    const sel=b.na?[]:b.causes.filter(c=>c.selected);
+    if(b.na) L.push('(hidden — bone marked not applicable)');
+    else if(!sel.length) L.push('(none chosen)');
+    sel.forEach(c=>{
+      L.push('- '+(c.star?'★ ':'')+c.name+(c.status?' ['+STATUS_LABEL[c.status]+']':''));
+      if(c.why) L.push('  Why it might matter: '+c.why);
+      if(c.sub.length) L.push('  Look closer at: '+c.sub.join(' · '));
+      if(c.evidence) L.push('  What happened: '+c.evidence);
+    });
+  });
+  L.push('');
+  L.push('## Suggested ideas I did not choose');
+  let any=false;
+  d.bones.forEach(b=>{ if(b.na) return; b.causes.filter(c=>!c.selected).forEach(c=>{ L.push('- '+c.name+' ('+b.name+')'); any=true; }); });
+  if(!any) L.push('- (none)');
+  L.push('');
+  return L.join('\n');
+}
+function safeFilename(d){
+  const base=(d.title||d.head||'fishbone').toLowerCase().replace(/[^a-z0-9 _-]+/g,'').trim().replace(/\s+/g,'-').slice(0,60);
+  return base||'fishbone';
+}
+function downloadBlob(blob, filename){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+function downloadSvg(d){ downloadBlob(new Blob([buildSvg(d)],{type:'image/svg+xml'}), safeFilename(d)+'.svg'); }
+function downloadTxt(d){ downloadBlob(new Blob([buildTxt(d)],{type:'text/plain'}), safeFilename(d)+'-list.txt'); }
+function downloadPng(d, onError){
+  const svg=buildSvg(d);
+  const m=svg.match(/width="(\d+)" height="(\d+)"/);
+  const w=+m[1], h=+m[2];
+  const scale=Math.min(2,4096/w,4096/h,Math.sqrt(16000000/(w*h)));
+  const img=new Image();
+  img.onload=()=>{
+    try{
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.round(w*scale); canvas.height=Math.round(h*scale);
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      canvas.toBlob(b=>{ if(b) downloadBlob(b,safeFilename(d)+'.png'); else onError&&onError(); },'image/png');
+    }catch(e){ onError&&onError(); }
+  };
+  img.onerror=()=>onError&&onError();
+  img.src=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+}
+
+/* ---------- library (localStorage, explicit Save only) ---------- */
+function loadLibrary(){
+  try{ const raw=localStorage.getItem(LS_KEY); const arr=raw?JSON.parse(raw):[];
+       return Array.isArray(arr)?arr:[]; }catch(e){ return []; }
+}
+function storeLibrary(arr){ localStorage.setItem(LS_KEY, JSON.stringify(arr)); }
+function saveDiagram(){
+  if(!diagram.head.trim()) return 'Write one clear head first, then Save.';
+  const lib=loadLibrary(); const now=new Date().toISOString();
+  if(!diagram.id){ diagram.id=uid(); diagram.createdAt=now; }
+  diagram.updatedAt=now;
+  if(!diagram.title.trim()) diagram.title=diagram.head.trim().slice(0,200);
+  const idx=lib.findIndex(x=>x.id===diagram.id);
+  if(idx>=0) lib[idx]=clone(diagram); else lib.unshift(clone(diagram));
+  try{ storeLibrary(lib); }catch(e){ return 'Could not save in this browser (storage full or blocked). Download the picture/list to keep your work.'; }
+  markClean(); return '';
+}
+function duplicateDiagram(id){
+  if(duplicating) return; duplicating=true;
+  const lib=loadLibrary(); const src=lib.find(x=>x.id===id);
+  if(src){ const copy=clone(src); copy.id=uid();
+    copy.title=(src.title+' (copy)').slice(0,200); copy.titleManual=true;
+    copy.createdAt=copy.updatedAt=new Date().toISOString();
+    lib.unshift(copy); try{ storeLibrary(lib); }catch(e){} }
+  duplicating=false; render();
+}
+function queueDelete(id){
+  if(!deleteQueue.includes(id)) deleteQueue.push(id);
+  confirmDeleteId=null; processDeleteQueue(); render();
+}
+function processDeleteQueue(){
+  if(deletingId || !deleteQueue.length) return;
+  deletingId=deleteQueue.shift();
+  setTimeout(()=>{
+    const lib=loadLibrary().filter(x=>x.id!==deletingId);
+    try{ storeLibrary(lib); }catch(e){}
+    deletingId=null; processDeleteQueue(); render();
+  },180);
+}
+
+/* ---------- rendering: home wizard ---------- */
+const app=$('#app');
+let lastView='';
+function render(){
+  const y=window.scrollY||0;
+  if(view==='home') renderHome();
+  else if(view==='result') renderResult();
+  else if(view==='example') renderExample();
+  else if(view==='learn') renderLearn();
+  if(view!==lastView) window.scrollTo(0,0); else window.scrollTo(0,y);
+  lastView=view;
+}
+function stepPills(){
+  const labels=['1. What are you making?','2. Your situation','3. One clear head','4. Possible causes'];
+  return '<div class="steps">'+labels.map((l,i)=>
+    `<button type="button" data-step="${i+1}" class="${wizard.step===i+1?'on':''}">${l}</button>`).join('')+'</div>';
+}
+function renderHome(){
+  const tpl=wizardTemplate();
+  let h=`<h1>What could cause this?</h1>
+  <p class="lede">A fishbone is a thinking map. Name <strong>one result or problem</strong> (the head),
+  tap <strong>possible causes</strong> grouped on bones, star a few to <strong>check first</strong> with your own lab data,
+  then download the picture and list. It does not prove causes and does not design experiments (no DoE).
+  Nothing is saved automatically — a fishbone is kept only if you tap Save, and it stays in your browser.</p>
+  <div class="row"><button class="btn ghost" id="seeExample" type="button">See an ANP example first</button>
+  <button class="btn plain" id="seeLearn" type="button">How fishbones work (2 minutes)</button></div>
+  ${stepPills()}`;
+  if(wizard.error) h+=`<div class="warn" role="alert">${esc(wizard.error)}</div>`;
+
+  if(wizard.step===1){
+    const anp=templateById('anp');
+    h+=`<h2>What are you making?</h2>
+    <button type="button" class="card ${wizard.templateId==='anp'?'sel':''}" data-template="anp">
+      <span class="big">${esc(anp.name)} ${wizard.templateId==='anp'?'✓':''}</span>
+      <p>${esc(anp.desc)}</p><p><strong>Start here if this is your work.</strong></p></button>
+    <h3>Other systems</h3><div class="grid">`;
+    TEMPLATES.filter(t=>t.id!=='anp').forEach(t=>{
+      h+=`<button type="button" class="card ${wizard.templateId===t.id?'sel':''}" data-template="${t.id}">
+        <span class="big">${esc(t.name)} ${wizard.templateId===t.id?'✓':''}</span><p>${esc(t.desc)}</p></button>`;
+    });
+    h+=`</div><div class="row"><button class="btn" id="nextBtn" type="button">Next: your situation</button></div>`;
+  }
+  else if(wizard.step===2){
+    const goalEx=tpl.goalIdeas[0]||'Your result here', probEx=tpl.problemIdeas[0]||'Your problem here';
+    h+=`<h2>Which situation are you in?</h2><div class="grid">
+    <button type="button" class="card ${wizard.mode==='goal'?'sel':''}" data-mode="goal">
+      <span class="big">I have a goal — before experiments ${wizard.mode==='goal'?'✓':''}</span>
+      <p>Example head: “${esc(goalEx)}”</p><p>Ask: what could stop me? Helps you not forget anything.</p></button>
+    <button type="button" class="card ${wizard.mode==='problem'?'sel':''}" data-mode="problem">
+      <span class="big">Something went wrong ${wizard.mode==='problem'?'✓':''}</span>
+      <p>Example head: “${esc(probEx)}”</p><p>Ask: why might this happen? List reasons, then check likely ones first.</p></button>
+    </div><p class="note">Either way, the bones hold possible causes. Only the head and your next action change.</p>
+    <div class="row"><button class="btn plain" id="backBtn" type="button">Back</button>
+    <button class="btn" id="nextBtn" type="button">Next: one clear head</button></div>`;
+  }
+  else if(wizard.step===3){
+    const ideas=wizard.mode==='goal'?tpl.goalIdeas:tpl.problemIdeas;
+    const proposal=keywordProposal(wizard.head);
+    h+=`<h2>${wizard.mode==='goal'?'What result do you want?':'What problem happened?'}</h2>
+    <p class="lede">One sentence becomes the head of the fish. Tap an idea, or write your own.</p>`;
+    if(ideas.length) h+='<div class="chips">'+ideas.map(i=>`<button type="button" class="chip" data-idea="${esc(i)}">${esc(i)}</button>`).join('')+'</div>';
+    h+=`<label for="headInput">Your head (tap an idea above, or type — you can edit the words)</label>
+    <textarea id="headInput" rows="2" maxlength="500" placeholder="${esc(ideas[0]||'Write your result or problem in one sentence')}">${esc(wizard.head)}</textarea>`;
+    if(solutionWarning(wizard.head))
+      h+=`<div class="warn">This may contain a solution or cause. The head works better as the result/problem only — causes go on the bones. You can keep your words.</div>`;
+    if(proposal){
+      const parts=[];
+      if(proposal.templateId) parts.push('making: <strong>'+esc(templateById(proposal.templateId).name)+'</strong>');
+      if(proposal.mode) parts.push('situation: <strong>'+(proposal.mode==='goal'?'I have a goal':'Something went wrong')+'</strong>');
+      if(proposal.topic) parts.push('topic: <strong>'+esc(proposal.topic)+'</strong>');
+      h+=`<div class="panel"><strong>I think you mean:</strong> ${parts.join(' · ')}
+      <p class="note">Matched words: ${esc(proposal.matched.join(', '))}. This is simple keyword matching, not AI — it does not fully understand you. Your words stay as the head either way.</p>
+      <div class="row"><button class="btn" id="kwYes" type="button">Yes, use that</button>
+      <button class="btn plain" id="kwNo" type="button">No — keep my choices</button></div></div>`;
+    }
+    const noteLabel=wizard.mode==='goal'?'Small note (optional)':'Facts you already know (optional)';
+    const notePh=tpl.id==='anp'
+      ? (wizard.mode==='goal'?'e.g. Also PDI below 0.3; zeta outside +30 / −30 mV (charge-stabilised systems; polymer-stabilised particles can be stable with lower |zeta|)':'e.g. Fresh suspension was 180 nm; after drying 650 nm. Two batches.')
+      : (wizard.mode==='goal'?'e.g. Other targets that matter, in plain words':'e.g. What you observed: batch, date, result');
+    h+=`<label for="noteInput">${noteLabel}</label>
+    <textarea id="noteInput" rows="2" maxlength="4000" placeholder="${esc(notePh)}">${esc(wizard.note)}</textarea>
+    <div class="panel"><strong>Preview:</strong> ${tpl.bones.map((b,i)=>`<span style="color:${BONE_COLORS[i%BONE_COLORS.length]}">●</span> ${esc(b.name)}`).join(' &nbsp; ')}
+    &nbsp;→&nbsp; <strong>${esc(wizard.head.trim()||'Your result/problem here (head)')}</strong>
+    <p class="note">Bones group the possible causes. The head is the one result or problem.</p></div>
+    <div class="row"><button class="btn plain" id="backBtn" type="button">Back</button>
+    <button class="btn" id="nextBtn" type="button">Next: possible causes</button></div>`;
+  }
+  else if(wizard.step===4){
+    h+=`<h2>What could cause this?</h2>
+    <p class="lede">Head: <strong>${esc(wizard.head)}</strong></p>
+    <p>Tap the possible causes you think could matter. <strong>Nothing is chosen for you.</strong>
+    These are starting ideas, not proof. You can change everything after the picture.
+    <strong>${chosenCount()} cause(s) chosen.</strong></p>`;
+    tpl.bones.forEach((b,bi)=>{
+      const color=BONE_COLORS[bi%BONE_COLORS.length];
+      const showAll=wizard.moreOpen.has(bi);
+      const visible=showAll?b.causes:b.causes.slice(0,3);
+      h+=`<section class="bone" style="border-top-color:${color}"><h3>${esc(b.name)}</h3>
+      <p class="prompt">${esc(b.prompt)}</p>`;
+      if(!b.causes.length) h+='<p class="note">No starting ideas here — add your own cause below.</p>';
+      visible.forEach(c=>{
+        const ci=b.causes.indexOf(c), key=bi+':'+ci, sel=wizard.chosen.has(key);
+        h+=`<div class="cause tappable ${sel?'sel':''}" data-togglecard="${key}" title="Tap to choose or unchoose">
+          <button type="button" class="tick" data-toggle="${key}" aria-pressed="${sel}" aria-label="Choose ${esc(c.name)}">${sel?'✓':''}</button>
+          <div class="grow"><strong>${esc(c.name)}</strong>
+          <div class="why1">${esc(firstSentence(c.why))}</div>
+          <button type="button" class="linkbtn" data-why="${key}">${wizard.whyOpen.has(key)?'Hide why':'Why might this matter?'}</button>
+          ${wizard.whyOpen.has(key)?`<div><p>${esc(c.why)}</p><p class="note"><strong>Look closer at:</strong> ${esc(c.sub.join(' · '))}</p></div>`:''}
+          </div></div>`;
+      });
+      if(b.causes.length>3)
+        h+=`<button type="button" class="btn plain morebtn" data-more="${bi}">${showAll?'Show fewer ideas':(b.causes.length-3)+' more ideas'}</button>`;
+      wizard.custom.filter(cu=>cu.boneIdx===bi).forEach(cu=>{
+        h+=`<div class="cause sel"><span class="tick" aria-hidden="true">✓</span>
+        <div class="grow"><strong>${esc(cu.name)}</strong> <span class="note">(your cause)</span></div>
+        <button type="button" class="linkbtn" data-delcustom="${cu.id}">Remove</button></div>`;
+      });
+      h+=`<div class="addrow"><input type="text" maxlength="200" placeholder="Add your own possible cause…" data-custominput="${bi}" aria-label="Add your own possible cause to ${esc(b.name)}">
+      <button type="button" class="btn ghost" data-addcustom="${bi}">Add</button></div></section>`;
+    });
+    h+=`<p class="note">Next you can star a few to check first (optional — 3 is a good start, any number is allowed).
+    Nothing is saved yet. Download works without saving; tap Save only if you want to keep it.</p>
+    <div class="row"><button class="btn plain" id="backBtn" type="button">Back</button>
+    <button class="btn" id="buildBtn" type="button">See my fishbone</button></div>`;
+  }
+
+  h+=renderLibrary();
+  app.innerHTML=h;
+  bindHome();
+}
+function renderLibrary(){
+  const lib=loadLibrary().slice().sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+  let h=`<h2>Your fishbones</h2><p class="note">Only fishbones you saved appear here. Making a new one adds nothing.
+  Saved fishbones stay in this browser on this device.</p>`;
+  if(deleteQueue.length||deletingId) h+='<p class="note" role="status">Deleting…</p>';
+  if(!lib.length) return h+'<div class="panel">None saved yet. When you tap Save on a fishbone, it will appear here.</div>';
+  lib.forEach(d=>{
+    const sel=selectedCauses(d).length, stars=starredCauses(d).length;
+    const when=d.updatedAt?new Date(d.updatedAt).toLocaleString([], {day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+    const pending=deletingId===d.id||deleteQueue.includes(d.id);
+    h+=`<div class="card libcard" style="margin:10px 0"><div>
+      <div class="big">${esc(d.title||d.head)}</div>
+      ${d.title&&d.title!==d.head?`<div class="note">${esc(d.head)}</div>`:''}
+      <div class="meta">${esc(d.formulation)} · ${sel} causes chosen · ★ ${stars} · edited ${esc(when)}</div></div>
+      <div class="row" style="margin:0">
+      <button type="button" class="btn ghost" data-open="${d.id}" ${pending?'disabled':''}>Open</button>
+      <button type="button" class="btn plain" data-duplicate="${d.id}" ${pending||duplicating?'disabled':''}>Duplicate</button>
+      ${confirmDeleteId===d.id
+        ? `<button type="button" class="btn danger" data-confirmdelete="${d.id}">Yes, delete</button>
+           <button type="button" class="btn plain" data-keepdelete="1">Keep it</button>`
+        : `<button type="button" class="btn plain" data-delete="${d.id}" ${pending?'disabled':''}>${pending?(deletingId===d.id?'Deleting…':'Waiting to delete…'):'Delete'}</button>`}
+      </div></div>`;
+  });
+  return h;
+}
+function bindHome(){
+  $('#seeExample').onclick=()=>{ view='example'; render(); };
+  $('#seeLearn').onclick=()=>{ view='learn'; render(); };
+  app.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
+    const s=+b.dataset.step;
+    if(s===4 && !wizard.head.trim()){ wizard.step=3; wizard.error='Tap an idea, or write one sentence. That sentence becomes the head of the fish.'; }
+    else { wizard.step=s; wizard.error=''; }
+    render();
+  });
+  app.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.template;
+    if(id===wizard.templateId) return;
+    if(wizard.custom.length && !confirm('Changing what you are making will remove the causes you typed yourself. Continue?')) return;
+    const oldIdeas=[...wizardTemplate().goalIdeas,...wizardTemplate().problemIdeas];
+    wizard.templateId=id; wizard.chosen=new Set(); wizard.custom=[]; wizard.moreOpen=new Set(); wizard.whyOpen=new Set();
+    if(oldIdeas.includes(wizard.head)) wizard.head='';
+    wizard.error=''; render();
+  });
+  app.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+    const mode=b.dataset.mode;
+    if(mode!==wizard.mode){
+      const tpl=wizardTemplate();
+      const opposite=mode==='goal'?tpl.problemIdeas:tpl.goalIdeas;
+      if(opposite.includes(wizard.head)) wizard.head='';
+      wizard.mode=mode;
+    }
+    render();
+  });
+  app.querySelectorAll('[data-idea]').forEach(b=>b.onclick=()=>{ wizard.head=b.dataset.idea; wizard.error=''; render(); });
+  const headInput=$('#headInput');
+  if(headInput){
+    let t; headInput.oninput=()=>{ wizard.head=headInput.value; clearTimeout(t);
+      t=setTimeout(()=>{ const pos=headInput.selectionStart; render();
+        const el=$('#headInput'); if(el){ el.focus(); el.setSelectionRange(pos,pos); } },450); };
+  }
+  const noteInput=$('#noteInput');
+  if(noteInput) noteInput.oninput=()=>{ wizard.note=noteInput.value; };
+  const kwYes=$('#kwYes'), kwNo=$('#kwNo');
+  if(kwYes) kwYes.onclick=()=>{
+    const p=keywordProposal(wizard.head);
+    if(p){ if(p.templateId){ wizard.templateId=p.templateId; wizard.chosen=new Set(); wizard.custom=[]; wizard.moreOpen=new Set(); }
+           if(p.mode) wizard.mode=p.mode; }
+    keywordDismissedFor=wizard.head; render();
+  };
+  if(kwNo) kwNo.onclick=()=>{ keywordDismissedFor=wizard.head; render(); };
+  const toggleCause=k=>{
+    wizard.chosen.has(k)?wizard.chosen.delete(k):wizard.chosen.add(k);
+    wizard.error=''; render();
+  };
+  app.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>toggleCause(b.dataset.toggle));
+  app.querySelectorAll('[data-togglecard]').forEach(card=>card.onclick=e=>{
+    if(e.target.closest('[data-toggle]')||e.target.closest('.linkbtn')) return;
+    toggleCause(card.dataset.togglecard);
+  });
+  app.querySelectorAll('[data-why]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.why;
+    wizard.whyOpen.has(k)?wizard.whyOpen.delete(k):wizard.whyOpen.add(k);
+    render();
+  });
+  app.querySelectorAll('[data-more]').forEach(b=>b.onclick=()=>{
+    const bi=+b.dataset.more;
+    wizard.moreOpen.has(bi)?wizard.moreOpen.delete(bi):wizard.moreOpen.add(bi);
+    render();
+  });
+  app.querySelectorAll('[data-addcustom]').forEach(b=>b.onclick=()=>{
+    const bi=+b.dataset.addcustom;
+    const input=app.querySelector(`[data-custominput="${bi}"]`);
+    const name=input.value.trim(); if(!name) return;
+    wizard.custom.push({id:uid(),boneIdx:bi,name}); wizard.error=''; render();
+  });
+  app.querySelectorAll('[data-delcustom]').forEach(b=>b.onclick=()=>{
+    wizard.custom=wizard.custom.filter(c=>c.id!==b.dataset.delcustom); render();
+  });
+  const back=$('#backBtn'); if(back) back.onclick=()=>{ wizard.step=Math.max(1,wizard.step-1); wizard.error=''; render(); };
+  const next=$('#nextBtn'); if(next) next.onclick=()=>{
+    if(wizard.step===3 && !wizard.head.trim()){
+      wizard.error='Tap an idea, or write one sentence. That sentence becomes the head of the fish.'; render(); return;
+    }
+    wizard.error=''; wizard.step=Math.min(4,wizard.step+1); render();
+  };
+  const build=$('#buildBtn'); if(build) build.onclick=()=>{
+    if(chosenCount()===0){
+      wizard.error='Tap at least one possible cause first — an empty fishbone cannot help you decide what to check.';
+      render(); window.scrollTo(0,0); return;
+    }
+    diagram=buildFromWizard(); savedSnapshot='__unsaved__';
+    const keepTemplate=wizard.templateId, keepMode=wizard.mode;
+    wizard=freshWizard(); wizard.templateId=keepTemplate; wizard.mode=keepMode;
+    view='result'; render();
+  };
+  app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{
+    const d=loadLibrary().find(x=>x.id===b.dataset.open);
+    if(d){ diagram=clone(d); markClean(); view='result'; render(); }
+  });
+  app.querySelectorAll('[data-duplicate]').forEach(b=>b.onclick=()=>duplicateDiagram(b.dataset.duplicate));
+  app.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{ confirmDeleteId=b.dataset.delete; render(); });
+  app.querySelectorAll('[data-keepdelete]').forEach(b=>b.onclick=()=>{ confirmDeleteId=null; render(); });
+  app.querySelectorAll('[data-confirmdelete]').forEach(b=>b.onclick=()=>queueDelete(b.dataset.confirmdelete));
+}
+
+/* ---------- rendering: result ---------- */
+let showLater=false, showEdit=false, showList=false, saveError='', pngError='', copied=false;
+let editWhyOpen=new Set(), editMoreOpen=new Set(), confirmRemoveBone=-1, confirmDeleteCause='';
+function guardLeave(action){
+  if(!isDirty()){ action(); return; }
+  showModal(`<h2>Discard unsaved fishbone?</h2>
+    <p>${diagram.id?'Your changes are not saved. Discarding keeps the last saved version.':'This fishbone is not saved. Discarding loses it.'}</p>
+    <div class="row"><button class="btn" id="mKeep" type="button">Keep editing</button>
+    <button class="btn danger" id="mDiscard" type="button">Discard</button></div>`, ()=>{
+      $('#mKeep').onclick=closeModal;
+      $('#mDiscard').onclick=()=>{ closeModal(); action(); };
+      $('#mKeep').focus();
+    });
+}
+function showModal(html, bind, wide){
+  $('#modalRoot').innerHTML=`<div class="modal" role="dialog" aria-modal="true"><div class="box ${wide?'wide':''}">${html}</div></div>`;
+  if(bind) bind();
+}
+function closeModal(){ $('#modalRoot').innerHTML=''; }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+window.addEventListener('beforeunload',e=>{ if(view==='result'&&isDirty()){ e.preventDefault(); e.returnValue=''; } });
+
+function renderResult(){
+  const d=diagram, sel=selectedCauses(d), stars=starredCauses(d), dirty=isDirty();
+  const status=!d.id?'Unsaved — not in Your fishbones yet':(dirty?'Unsaved changes':'Saved ✓');
+  let h=`<div class="row" style="justify-content:space-between">
+    <button class="btn plain" id="allBtn" type="button">← All fishbones</button>
+    <span class="meta" role="status">${status}</span></div>
+  <label for="titleInput">Title (for your saved list)</label>
+  <input type="text" id="titleInput" class="titleinput" maxlength="200" value="${esc(d.title)}">
+  <p class="meta">${esc(d.formulation)} · ${d.mode==='goal'?'I have a goal':'Something went wrong'} · ${sel.length} causes chosen</p>
+  <div class="done"><h2 style="margin-top:0">✓ Done — your fishbone is ready</h2>
+  <p>You do not need to add anything else. Download the picture or list — downloading works without saving.</p>
+  ${stars.length
+    ? `<p>★ Check first (${stars.length}): <strong>${stars.map(x=>esc(x.cause.name)).join(' · ')}</strong></p>`
+    : `<p>You may star a few causes below to check first. 3 is a good start, any number is allowed, and skipping is fine.</p>`}
+  <p class="note">${d.id?(dirty?'You have unsaved changes. Leaving without Save loses them.':'Saved in this browser.')
+                         :'Not saved yet. Leaving without Save loses this fishbone.'}
+  This tool thinks about possible causes only — it does not design experiments (no DoE).</p>
+  ${saveError?`<div class="warn" role="alert">${esc(saveError)}</div>`:''}
+  <button class="btn ghost" id="newBtn" type="button">+ Start a new fishbone</button></div>
+
+  <div class="picwrap" id="picWrap">${buildSvg(d)}</div>
+  ${sel.length>18?'<div class="warn">This picture is dense because many causes are chosen. You can untap some in Edit below — untapped ideas stay in “More ideas”, nothing is deleted.</div>':''}
+  <p class="note">★ = check first. On a phone the picture is small — scroll sideways, enlarge it, or download it.</p>
+  ${pngError?`<div class="warn" role="alert">${esc(pngError)}</div>`:''}
+  <div class="row">
+    <button class="btn" id="dlPng" type="button">Download picture (PNG)</button>
+    <button class="btn plain" id="dlSvg" type="button">Picture for editing (SVG)</button>
+    <button class="btn plain" id="dlTxt" type="button">Download list (.txt)</button>
+    <button class="btn plain" id="enlarge" type="button">Enlarge picture</button>
+  </div>
+
+  <section class="panel amber"><h2 style="margin-top:0">★ Pick a few to check first (${stars.length} chosen)</h2>
+  <p>Tap ☆ beside causes you will look at first. 3 is a good start; any number is allowed, including none.
+  A star is not proof — it only says where to look first.</p>
+  ${stars.length>5?'<div class="warn">Your shortlist is getting long. Can you really check all of these first? You may keep them — ★ still means “first”, not “everything”.</div>':''}
+  ${sel.length?sel.map(({bone,cause})=>
+    `<button type="button" class="star-pill ${cause.star?'on':''}" data-star="${cause.id}" aria-pressed="${cause.star}">${cause.star?'★':'☆'} ${esc(cause.name)} · ${esc(bone.name)}</button>`).join('')
+    :'<p class="note">No causes chosen yet. Open Edit below and tap some causes.</p>'}
+  </section>
+
+  <section class="panel"><button class="btn plain" id="laterToggle" type="button" aria-expanded="${showLater}">
+    ${showLater?'Hide':'Later: record what happened (optional)'}</button>
+  <p class="note">Only after lab work, and only if you want. Not needed — your lab notebook is enough.</p>
+  ${showLater?renderLater(d,stars):''}</section>
+
+  <section class="panel"><button class="btn plain" id="editToggle" type="button" aria-expanded="${showEdit}">
+    ${showEdit?'Hide editing':'Edit head, note and causes'}</button>
+  <p class="note">Changes are kept only when you tap Save.</p>
+  ${showEdit?renderEdit(d):''}</section>
+
+  <section class="panel"><button class="btn plain" id="listToggle" type="button" aria-expanded="${showList}">
+    ${showList?'Hide your list':'Show your list (plain text)'}</button>
+  ${showList?`<pre class="list">${esc(buildTxt(d))}</pre>
+    <div class="row"><button class="btn ghost" id="copyList" type="button">${copied?'Copied ✓':'Copy list'}</button></div>`:''}
+  </section>
+
+  <div class="savebar"><span>${status}${dirty?' — leaving without Save loses this fishbone.':''}</span>
+  <button class="btn" id="saveBtn" type="button" ${d.id&&!dirty?'disabled':''}>${d.id?(dirty?'Save changes':'Saved ✓'):'Save this fishbone'}</button></div>`;
+  app.innerHTML=h;
+  bindResult();
+}
+function renderLater(d,stars){
+  if(!stars.length) return '<p class="note">Star a few causes above, then they appear here.</p>';
+  let h='<p>Before checking, these were guesses. After lab work you may note whether each starred cause mattered. No values are required, and nothing automatic happens.</p>';
+  stars.forEach(({bone,cause})=>{
+    h+=`<div class="cause"><div class="grow"><strong>★ ${esc(cause.name)}</strong> <span class="note">(${esc(bone.name)})</span>
+    <div class="row" style="margin:8px 0">
+      ${[['mattered','Mattered'],['didnot','Did not matter'],['notsure','Not sure']].map(([v,l])=>
+        `<button type="button" class="star-pill ${cause.status===v?'on':''}" data-status="${cause.id}:${v}" aria-pressed="${cause.status===v}">${l}</button>`).join('')}
+    </div>
+    <label>Short note (optional)<textarea rows="2" maxlength="2000" data-evidence="${cause.id}" placeholder="e.g. Batch 3: PDI became lower">${esc(cause.evidence)}</textarea></label>
+    </div></div>`;
+  });
+  return h;
+}
+function renderEdit(d){
+  let h=`<label for="editHead">Head — one result or problem</label>
+  <textarea id="editHead" rows="2" maxlength="500">${esc(d.head)}</textarea>
+  ${!d.head.trim()?'<div class="warn">The head is empty. Write one result or problem.</div>':''}
+  ${solutionWarning(d.head)?'<div class="warn">This may contain a solution or cause. The head works better as the result/problem only. You can keep your words.</div>':''}
+  <div class="row" role="group" aria-label="Situation">
+    <button type="button" class="star-pill ${d.mode==='goal'?'on':''}" data-editmode="goal">I have a goal</button>
+    <button type="button" class="star-pill ${d.mode==='problem'?'on':''}" data-editmode="problem">Something went wrong</button>
+  </div>
+  <label for="editNote">${d.mode==='goal'?'Small note (optional)':'Facts you already know (optional)'}</label>
+  <textarea id="editNote" rows="2" maxlength="4000">${esc(d.note)}</textarea>
+  <h3>Possible causes, by bone</h3>
+  <p class="note">Chosen causes are on the picture. Untapping moves a cause to “More ideas” — it is not deleted. You can rename anything.</p>`;
+  d.bones.forEach((b,bi)=>{
+    const color=BONE_COLORS[bi%BONE_COLORS.length];
+    h+=`<section class="bone" style="border-top-color:${color}">
+    <label>Bone name<input type="text" maxlength="120" value="${esc(b.name)}" data-bonename="${bi}"></label>
+    ${b.prompt?`<p class="prompt">${esc(b.prompt)}</p>`:''}
+    <label style="font-weight:400"><input type="checkbox" data-bonena="${bi}" ${b.na?'checked':''}>
+      Not applicable for this fishbone <span class="note">(hides its causes from picture, list and check-first; reversible)</span></label>
+    <div class="row">${confirmRemoveBone===bi
+      ? `<button type="button" class="btn danger" data-removebone="${bi}">Remove bone</button>
+         <button type="button" class="btn plain" data-keepbone="1">Keep</button>`
+      : `<button type="button" class="linkbtn" data-askremovebone="${bi}">Remove this bone</button>`}</div>`;
+    const chosen=b.causes.filter(c=>c.selected), unchosen=b.causes.filter(c=>!c.selected);
+    chosen.forEach(c=>{
+      h+=`<div class="cause sel"><button type="button" class="tick" data-untap="${c.id}" aria-label="Untap ${esc(c.name)}">✓</button>
+      <div class="grow">
+      <input type="text" maxlength="200" value="${esc(c.name)}" data-causename="${c.id}" aria-label="Cause name">
+      ${c.star?'<div class="note">★ Check first</div>':''}
+      <div class="why1">${esc(firstSentence(c.why))}</div>
+      <button type="button" class="linkbtn" data-editwhy="${c.id}">${editWhyOpen.has(c.id)?'Hide why':'Why might this matter?'}</button>
+      ${editWhyOpen.has(c.id)?`
+        <label>Why it might matter<textarea rows="3" maxlength="2000" data-causewhy="${c.id}">${esc(c.why)}</textarea></label>
+        <p class="note"><strong>Look closer at</strong></p>
+        ${c.sub.map((s,si)=>`<div class="addrow"><input type="text" maxlength="200" value="${esc(s)}" data-sub="${c.id}:${si}">
+          <button type="button" class="btn plain" data-delsub="${c.id}:${si}">Remove</button></div>`).join('')}
+        ${c.sub.length<30?`<div class="addrow"><input type="text" maxlength="200" placeholder="Add a smaller thing to look at…" data-newsub="${c.id}">
+          <button type="button" class="btn ghost" data-addsub="${c.id}">Add</button></div>`:''}
+        <div class="row">${confirmDeleteCause===c.id
+          ? `<button type="button" class="btn danger" data-deletecause="${c.id}">Yes, delete this cause</button>
+             <button type="button" class="btn plain" data-keepcause="1">Keep it</button>`
+          : `<button type="button" class="linkbtn" data-askdeletecause="${c.id}">Delete this cause completely</button>`}</div>`:''}
+      </div></div>`;
+    });
+    if(unchosen.length){
+      h+=`<button type="button" class="btn plain morebtn" data-editmore="${bi}">${editMoreOpen.has(bi)?'Hide more ideas':'More ideas — not chosen ('+unchosen.length+')'}</button>`;
+      if(editMoreOpen.has(bi)) unchosen.forEach(c=>{
+        h+=`<div class="cause"><div class="grow"><strong>${esc(c.name)}</strong>
+        <div class="why1">${esc(firstSentence(c.why))}</div></div>
+        <button type="button" class="btn ghost" data-addcause="${c.id}">Add</button></div>`;
+      });
+    }
+    h+=`<div class="addrow"><input type="text" maxlength="200" placeholder="Add your own possible cause…" data-editcustom="${bi}">
+    <button type="button" class="btn ghost" data-editaddcustom="${bi}" ${b.causes.length>=40?'disabled':''}>Add</button></div>
+    ${b.causes.length>=40?'<p class="note">Maximum 40 causes on one bone.</p>':''}
+    </section>`;
+  });
+  if(!d.bones.length) h+='<p class="warn">No bones. Add a bone below.</p>';
+  h+=`<div class="row"><button type="button" class="btn ghost" id="addBone" ${d.bones.length>=16?'disabled':''}>Add a bone</button>
+  ${d.bones.length>=16?'<span class="note">Maximum 16 bones.</span>':''}</div>`;
+  return h;
+}
+function findCause(id){ for(const b of diagram.bones){ const c=b.causes.find(x=>x.id===id); if(c) return {bone:b,cause:c}; } return null; }
+function bindResult(){
+  const d=diagram;
+  $('#allBtn').onclick=()=>guardLeave(()=>{ diagram=null; view='home'; render(); });
+  $('#newBtn').onclick=()=>guardLeave(()=>{ diagram=null; wizard=freshWizard(); view='home'; render(); });
+  $('#titleInput').oninput=e=>{ d.title=e.target.value; d.titleManual=true; };
+  $('#titleInput').onchange=()=>renderResult();
+  $('#dlPng').onclick=()=>{ pngError=''; downloadPng(d,()=>{ pngError='The PNG picture could not be made in this browser. Try “Picture for editing (SVG)” instead.'; renderResult(); }); };
+  $('#dlSvg').onclick=()=>downloadSvg(d);
+  $('#dlTxt').onclick=()=>downloadTxt(d);
+  $('#enlarge').onclick=()=>{
+    showModal(`<h2>${esc(d.head)}</h2><div class="picwrap">${buildSvg(d)}</div>
+      <p class="note">Scroll sideways to see the whole picture.</p>
+      <div class="row"><button class="btn" id="mClose" type="button">Close</button></div>`,
+      ()=>{ $('#mClose').onclick=closeModal; $('#mClose').focus(); }, true);
+  };
+  app.querySelectorAll('[data-star]').forEach(b=>b.onclick=()=>{
+    const f=findCause(b.dataset.star); if(f) f.cause.star=!f.cause.star; renderResult();
+  });
+  $('#laterToggle').onclick=()=>{ showLater=!showLater; renderResult(); };
+  $('#editToggle').onclick=()=>{ showEdit=!showEdit; renderResult(); };
+  $('#listToggle').onclick=()=>{ showList=!showList; renderResult(); };
+  app.querySelectorAll('[data-status]').forEach(b=>b.onclick=()=>{
+    const [id,v]=b.dataset.status.split(':'); const f=findCause(id);
+    if(f) f.cause.status=f.cause.status===v?'':v; renderResult();
+  });
+  app.querySelectorAll('[data-evidence]').forEach(t=>t.oninput=()=>{
+    const f=findCause(t.dataset.evidence); if(f) f.cause.evidence=t.value;
+  });
+  const copyBtn=$('#copyList');
+  if(copyBtn) copyBtn.onclick=async()=>{
+    try{ await navigator.clipboard.writeText(buildTxt(d)); }
+    catch(e){ const ta=document.createElement('textarea'); ta.value=buildTxt(d);
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    copied=true; renderResult(); setTimeout(()=>{ copied=false; if(view==='result') renderResult(); },2500);
+  };
+  // edit bindings
+  const eh=$('#editHead');
+  if(eh){ eh.oninput=()=>{ d.head=eh.value; if(!d.titleManual) d.title=eh.value.slice(0,200); };
+          eh.onchange=()=>renderResult(); }
+  const en=$('#editNote'); if(en) en.oninput=()=>{ d.note=en.value; };
+  app.querySelectorAll('[data-editmode]').forEach(b=>b.onclick=()=>{ d.mode=b.dataset.editmode; renderResult(); });
+  app.querySelectorAll('[data-bonename]').forEach(i=>{ i.oninput=()=>{ d.bones[+i.dataset.bonename].name=i.value; };
+    i.onchange=()=>renderResult(); });
+  app.querySelectorAll('[data-bonena]').forEach(i=>i.onchange=()=>{ d.bones[+i.dataset.bonena].na=i.checked; renderResult(); });
+  app.querySelectorAll('[data-askremovebone]').forEach(b=>b.onclick=()=>{ confirmRemoveBone=+b.dataset.askremovebone; renderResult(); });
+  app.querySelectorAll('[data-keepbone]').forEach(b=>b.onclick=()=>{ confirmRemoveBone=-1; renderResult(); });
+  app.querySelectorAll('[data-removebone]').forEach(b=>b.onclick=()=>{
+    d.bones.splice(+b.dataset.removebone,1); confirmRemoveBone=-1; renderResult(); });
+  app.querySelectorAll('[data-untap]').forEach(b=>b.onclick=()=>{
+    const f=findCause(b.dataset.untap); if(f){ f.cause.selected=false; f.cause.star=false; } renderResult(); });
+  app.querySelectorAll('[data-addcause]').forEach(b=>b.onclick=()=>{
+    const f=findCause(b.dataset.addcause); if(f) f.cause.selected=true; renderResult(); });
+  app.querySelectorAll('[data-causename]').forEach(i=>{ i.oninput=()=>{
+    const f=findCause(i.dataset.causename); if(f) f.cause.name=i.value; }; i.onchange=()=>renderResult(); });
+  app.querySelectorAll('[data-editwhy]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.editwhy; editWhyOpen.has(id)?editWhyOpen.delete(id):editWhyOpen.add(id); renderResult(); });
+  app.querySelectorAll('[data-causewhy]').forEach(t=>t.oninput=()=>{
+    const f=findCause(t.dataset.causewhy); if(f) f.cause.why=t.value; });
+  app.querySelectorAll('[data-sub]').forEach(i=>i.oninput=()=>{
+    const [id,si]=i.dataset.sub.split(':'); const f=findCause(id); if(f) f.cause.sub[+si]=i.value; });
+  app.querySelectorAll('[data-delsub]').forEach(b=>b.onclick=()=>{
+    const [id,si]=b.dataset.delsub.split(':'); const f=findCause(id);
+    if(f) f.cause.sub.splice(+si,1); renderResult(); });
+  app.querySelectorAll('[data-addsub]').forEach(b=>b.onclick=()=>{
+    const id=b.dataset.addsub; const input=app.querySelector(`[data-newsub="${id}"]`);
+    const f=findCause(id); if(f&&input.value.trim()) f.cause.sub.push(input.value.trim()); renderResult(); });
+  app.querySelectorAll('[data-askdeletecause]').forEach(b=>b.onclick=()=>{ confirmDeleteCause=b.dataset.askdeletecause; renderResult(); });
+  app.querySelectorAll('[data-keepcause]').forEach(b=>b.onclick=()=>{ confirmDeleteCause=''; renderResult(); });
+  app.querySelectorAll('[data-deletecause]').forEach(b=>b.onclick=()=>{
+    const f=findCause(b.dataset.deletecause);
+    if(f) f.bone.causes=f.bone.causes.filter(c=>c.id!==b.dataset.deletecause);
+    confirmDeleteCause=''; renderResult(); });
+  app.querySelectorAll('[data-editmore]').forEach(b=>b.onclick=()=>{
+    const bi=+b.dataset.editmore; editMoreOpen.has(bi)?editMoreOpen.delete(bi):editMoreOpen.add(bi); renderResult(); });
+  app.querySelectorAll('[data-editaddcustom]').forEach(b=>b.onclick=()=>{
+    const bi=+b.dataset.editaddcustom;
+    const input=app.querySelector(`[data-editcustom="${bi}"]`);
+    if(input.value.trim()&&d.bones[bi].causes.length<40)
+      d.bones[bi].causes.push({id:uid(),name:input.value.trim(),why:'',sub:[],selected:true,star:false,status:'',evidence:'',custom:true});
+    renderResult(); });
+  const addBone=$('#addBone');
+  if(addBone) addBone.onclick=()=>{ if(d.bones.length<16)
+    d.bones.push({name:'New bone',prompt:'Rename this bone to a group of possible causes.',na:false,causes:[]});
+    renderResult(); };
+  $('#saveBtn').onclick=()=>{
+    saveError=saveDiagram(); renderResult();
+  };
+}
+
+/* ---------- example & learn ---------- */
+function renderExample(){
+  const d=buildExample(exampleMode), stars=starredCauses(d);
+  app.innerHTML=`<div class="row"><button class="btn plain" id="backHome" type="button">← Back to start</button></div>
+  <h1>ANP example</h1>
+  <p class="lede">Learning illustrations, not proven science. The example stars 3 causes, but any number is allowed.</p>
+  <div class="row" role="group" aria-label="Example type">
+    <button type="button" class="star-pill ${exampleMode==='goal'?'on':''}" data-exmode="goal">Goal example</button>
+    <button type="button" class="star-pill ${exampleMode==='problem'?'on':''}" data-exmode="problem">Problem example</button>
+  </div>
+  <p><strong>Head:</strong> ${esc(d.head)}</p><p class="note">${esc(d.note)}</p>
+  <div class="picwrap">${buildSvg(d)}</div>
+  <div class="panel amber"><strong>★ Check first:</strong> ${stars.map(x=>esc(x.cause.name)).join(' · ')}
+  <p class="note">Stars mean “look here first”, not “proven”.</p></div>
+  <div class="row"><button class="btn" id="useExample" type="button">Use this example as my starting point</button></div>
+  <p class="note">This creates an editable copy. Nothing is saved unless you tap Save.</p>`;
+  $('#backHome').onclick=()=>{ view='home'; render(); };
+  app.querySelectorAll('[data-exmode]').forEach(b=>b.onclick=()=>{ exampleMode=b.dataset.exmode; renderExample(); });
+  $('#useExample').onclick=()=>{ diagram=buildExample(exampleMode); savedSnapshot='__unsaved__'; view='result'; render(); };
+}
+function renderLearn(){
+  app.innerHTML=`<div class="row"><button class="btn plain" id="backHome" type="button">← Back to start</button></div>
+  <h1>How fishbones work</h1>
+  <p class="lede">A fishbone (Ishikawa / cause-and-effect diagram) is a thinking map. It lists
+  <strong>possible</strong> causes for one result or problem. It does not prove causes, calculate risk,
+  or design experiments. Adding parameter values does not make a fishbone stronger — checking with your own data does.</p>
+  <h2>1. One clear head</h2>
+  <p>Write one result you want (“ANP particle size 100–200 nm after redispersion”) or one problem
+  (“ANP size became large after drying”). A number can help. Supporting targets or facts go in the small note —
+  for example, zeta outside +30 / −30 mV for charge-stabilised systems; polymer-stabilised particles can be stable with lower |zeta|.
+  Do not put a solution in the head (“because we need more polymer” is a cause, not a head).</p>
+  <h2>2. Bones group the causes</h2>
+  <p>For ANP: drug, polymer &amp; stabilizer, solvent system, mixing/precipitation, solvent removal &amp; drying,
+  storage &amp; measurement. Rename bones to fit your work. Not every bone needs a cause.</p>
+  <h2>3. Tap possible causes</h2>
+  <p>Suggested causes are starting ideas from general formulation practice — not proof for your drug or lab.
+  Tap only what you think could matter, add your own, and use “Look closer at” to think one level deeper.</p>
+  <h2>4. Star a few to check first</h2>
+  <p>You cannot check everything first. Star causes that could strongly change the result, that you are unsure about,
+  and that you can actually check. 3 is a good start; any number is allowed. A star means “look here first”, never “proven”.
+  Later, if you want, note whether a starred cause mattered — or just use your lab notebook.</p>
+  <h2>5. Keep the picture and list</h2>
+  <p>Download the picture for your notebook or supervisor, and the list for detail. Downloading works without saving.
+  Tap Save only to keep a fishbone in this browser. Your next experiments are designed elsewhere — this tool has no DoE.</p>
+  <h2>Common mistakes</h2>
+  <ul><li>Vague head (“good particles”) — say what, how much, when.</li>
+  <li>Solution in the head instead of on a bone.</li>
+  <li>Treating suggested causes as proven.</li>
+  <li>Starring everything — then nothing is first.</li>
+  <li>Forgetting measurement: sometimes the test, not the formulation, is misleading you.</li></ul>
+  <h2>Sources</h2>
+  <p class="note">Method adapted from these sources. Formulation suggestions are general starting points;
+  no single paper is final truth — verify with your own drug, materials and data. ICH Q9(R1) also describes
+  cause-and-effect diagrams for identifying potential root causes and contributory factors for a single effect.</p>
+  <div class="src"><strong>ASQ — Fishbone Diagram</strong><br>
+  <a href="https://asq.org/quality-resources/fishbone" target="_blank" rel="noopener">asq.org/quality-resources/fishbone</a><br>
+  Agree the effect first; bones group possible causes; categories can be renamed.</div>
+  <div class="src"><strong>CMS QAPI — Fishbone Diagram (PDF)</strong><br>
+  <a href="https://www.cms.gov/medicare/provider-enrollment-and-certification/qapi/downloads/fishbonerevised.pdf" target="_blank" rel="noopener">cms.gov — fishbonerevised.pdf</a><br>
+  Start from facts; do not put a solution in the head; vote for top causes.</div>
+  <div class="src"><strong>UF QPSi — Fishbone Diagrams</strong><br>
+  <a href="https://knowledge.qpsi.med.ufl.edu/qi-foundations/fishbone-diagrams/" target="_blank" rel="noopener">knowledge.qpsi.med.ufl.edu</a><br>
+  The diagram is only as good as its input; verify before acting; not a substitute for data.</div>
+  <div class="src"><strong>Quality-improvement fishbone review (PMC11077513)</strong><br>
+  <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11077513/" target="_blank" rel="noopener">pmc.ncbi.nlm.nih.gov/articles/PMC11077513</a><br>
+  One specific effect in the head; ask why repeatedly; prioritise and verify with data.</div>`;
+  $('#backHome').onclick=()=>{ view='home'; render(); };
+}
+
+/* ---------- init ---------- */
+$('#brandBtn').onclick=()=>{ if(view==='result') guardLeave(()=>{ diagram=null; view='home'; render(); });
+  else { view='home'; render(); } };
+$('#navExample').onclick=()=>{ if(view==='result') guardLeave(()=>{ diagram=null; view='example'; render(); });
+  else { view='example'; render(); } };
+$('#navLearn').onclick=()=>{ if(view==='result') guardLeave(()=>{ diagram=null; view='learn'; render(); });
+  else { view='learn'; render(); } };
+render();

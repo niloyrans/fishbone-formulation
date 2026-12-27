@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fishbone Formulation — What could cause this?</title>
+<meta name="description" content="A simple fishbone (Ishikawa) thinking tool for formulation scientists and students. One result or problem, possible causes on bones, star what to check first. No account, no tracking; saved fishbones stay in your browser.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="brand" id="brandBtn" type="button">🐟 Fishbone Formulation</button>
+  <nav>
+    <button type="button" id="navExample">ANP example</button>
+    <button type="button" id="navLearn">How fishbones work</button>
+  </nav>
+</header>
+<main id="app" aria-live="polite"></main>
+<footer class="sitefoot">
+  Possible causes, not proven. This tool does not design experiments (no DoE) and uses no AI.
+  Saved fishbones stay in your own browser — nothing is sent anywhere.
+</footer>
+<div id="modalRoot"></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
