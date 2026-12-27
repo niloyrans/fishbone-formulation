@@ -1,7 +1,9 @@
 'use strict';
 /* Fishbone Formulation — simple fishbone thinking tool.
-   No server, no account, no tracking, no AI, no DoE.
-   Saved fishbones live only in this browser (localStorage), only when you tap Save. */
+   No server, no account, no tracking, no built-in AI, no DoE.
+   Saved fishbones live only in this browser (localStorage), only when you tap Save.
+   Optional AI check only copies a prompt; the user pastes it into an AI
+   service themselves, so only what they paste goes to that service. */
 const TEMPLATES = window.FISHBONE_TEMPLATES;
 const LS_KEY = 'fishbone-formulation:v1';
 const BONE_COLORS = ['#0f766e','#4f46e5','#e11d48','#d97706','#16a34a','#7c3aed','#0284c7','#c026d3'];
@@ -19,7 +21,6 @@ let savedSnapshot = '';
 let confirmDeleteId = null;
 let deleteQueue = [];
 let deletingId = null;
-let duplicating = false;
 let keywordDismissedFor = '';
 
 function freshWizard() {
@@ -103,7 +104,7 @@ function markClean(){ savedSnapshot = diagram ? JSON.stringify(diagram) : ''; }
 function buildFromWizard(){
   const tpl = wizardTemplate();
   const bones = tpl.bones.map((b,bi)=>({
-    name:b.name, prompt:b.prompt, na:false,
+    key:tpl.id+':bone:'+bi, name:b.name, prompt:b.prompt, na:false,
     causes:b.causes.map((c,ci)=>({ id:uid(), name:c.name, why:c.why, sub:[...c.sub],
       selected:wizard.chosen.has(bi+':'+ci), star:false, status:'', evidence:'', custom:false }))
   }));
@@ -116,7 +117,7 @@ function buildFromWizard(){
 }
 function buildExample(mode){
   const tpl = templateById('anp');
-  const bones = tpl.bones.map(b=>({ name:b.name, prompt:b.prompt, na:false,
+  const bones = tpl.bones.map((b,bi)=>({ key:tpl.id+':bone:'+bi, name:b.name, prompt:b.prompt, na:false,
     causes:b.causes.map((c,ci)=>({ id:uid(), name:c.name, why:c.why, sub:[...c.sub],
       selected:ci<2, star:false, status:'', evidence:'', custom:false })) }));
   const find = name => { for(const b of bones){ const c=b.causes.find(x=>x.name===name); if(c) return c; } return null; };
@@ -155,10 +156,12 @@ function buildSvg(d){
   const bones=d.bones;
   const maxSel=Math.max(1,...bones.map(b=>b.na?0:b.causes.filter(c=>c.selected).length));
   const colW=250, headW=260, left=110;
-  const width=Math.max(980, left+bones.length*colW+headW+30);
+  // Extra gap before the head: last-bone cause labels extend right of their
+  // tick and must never run underneath the head box.
+  const width=Math.max(980, left+bones.length*colW+headW+90);
   const half=160+maxSel*68, spineY=half+50;
   const noteLines=d.note?wrapText('Note: '+d.note,118,3):[];
-  const height=spineY+half+30+noteLines.length*16+34;
+  const height=spineY+half+30+noteLines.length*16+64;
   const headX=width-headW-16, headY=spineY-62;
   let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Fishbone diagram: ${esc(d.head)}">`;
   s+=`<rect width="${width}" height="${height}" fill="#ffffff"/>`;
@@ -199,89 +202,215 @@ function buildSvg(d){
   wrapText(d.head,28,6).forEach((ln,li)=>{
     s+=`<text x="${headX+headW/2}" y="${headY+34+li*17}" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(ln)}</text>`;
   });
-  let fy=height-16-noteLines.length*16;
+  // Note lines sit well above the footer so the two never collide.
+  let fy=height-52-(noteLines.length-1)*16;
   noteLines.forEach(ln=>{ s+=`<text x="24" y="${fy}" font-family="system-ui,sans-serif" font-size="12" fill="#5b7180">${esc(ln)}</text>`; fy+=16; });
-  s+=`<text x="28" y="${height-24}" font-family="system-ui,sans-serif" font-size="13.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first.</text>`;
+  s+=`<text x="28" y="${height-20}" font-family="system-ui,sans-serif" font-size="13.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first.</text>`;
   s+='</svg>';
   return s;
 }
 
 /* ---------- plain-text list ---------- */
 
-/* ---------- optional process (I/O) map: same data, sequence view ---------- */
-const MAP_OUTPUTS={
- anp:['Drug ready to dissolve','Polymer / stabilizer ready','Clear drug solution','Nanoparticle suspension','Dried ANP powder','Measured result'],
- asd:['Drug characterised','Blend / feed ready','Spray-dried ASD powder','Extrudate','Milled ASD powder','Measured result'],
- coamorphous:['Drug characterised','Coformer chosen','Mixture composition set','Co-amorphous solid','Dissolution profile','Measured result'],
- nanocrystal:['Drug crystals ready','Stabilizer solution ready','Nanosuspension','Handled suspension','Dried / redispersed product','Measured result'],
- tablet:['Blend ingredients ready','Granules / blend','Filled dies','Compressed tablets','Coated / finished tablets','Quality test results'],
- capsule:['Fill formulation ready','Shells ready','Blend / granules','Filled capsules','Closed finished capsules','Quality test results'],
- sixm:['People ready','Machine ready','Method followed','Material ready','Measurement result','Environment controlled'],
- blank:['Output 1','Output 2','Output 3','Output 4']
+/* ---------- optional process (I/O) map: same data, honest sequence ----------
+   Bones are categories, not always process steps. Each template therefore
+   has its own step mapping: material bones merge into a preparation step,
+   alternative processes (ASD spray drying OR hot-melt extrusion) merge into
+   one clearly-labelled step, and Classic 6M / Blank are shown as areas to
+   check, not a sequence. Step outputs are stored by stable step key, never
+   by bone position, so removing/renaming a bone cannot shift an output. */
+const MAP_STEPS={
+ anp:{sequential:true,steps:[
+  {key:'anp:prepare',name:'Prepare materials',output:'Drug + polymer solution ready',bones:[0,1,2]},
+  {key:'anp:mixing',name:'Mixing / precipitation',output:'Nanoparticle suspension',bones:[3]},
+  {key:'anp:drying',name:'Solvent removal & drying',output:'Dried ANP powder',bones:[4]},
+  {key:'anp:storage',name:'Storage & measurement',output:'Measured result',bones:[5]}]},
+ asd:{sequential:true,steps:[
+  {key:'asd:prepare',name:'Prepare drug + polymer',output:'Drug + polymer ready',bones:[0,1]},
+  {key:'asd:make',name:'Make ASD — spray drying OR hot-melt extrusion',output:'ASD powder / extrudate',bones:[2,3],alternatives:true},
+  {key:'asd:milling',name:'Milling, handling & downstream',output:'Milled ASD powder',bones:[4]},
+  {key:'asd:storage',name:'Storage & measurement',output:'Measured result',bones:[5]}]},
+ coamorphous:{sequential:true,steps:[
+  {key:'coamorphous:prepare',name:'Choose drug, coformer & ratio',output:'Mixture composition set',bones:[0,1,2]},
+  {key:'coamorphous:make',name:'Preparation method',output:'Co-amorphous solid',bones:[3]},
+  {key:'coamorphous:dissolution',name:'Dissolution behaviour (check)',output:'Dissolution profile',bones:[4]},
+  {key:'coamorphous:storage',name:'Storage & measurement',output:'Measured result',bones:[5]}]},
+ nanocrystal:{sequential:true,steps:[
+  {key:'nanocrystal:prepare',name:'Prepare drug + stabilizer',output:'Drug + stabilizer ready',bones:[0,1]},
+  {key:'nanocrystal:milling',name:'Milling / homogenisation',output:'Nanosuspension',bones:[2]},
+  {key:'nanocrystal:handling',name:'Suspension handling',output:'Handled suspension',bones:[3]},
+  {key:'nanocrystal:drying',name:'Drying & redispersion',output:'Dried / redispersed product',bones:[4]},
+  {key:'nanocrystal:storage',name:'Storage & measurement',output:'Measured result',bones:[5]}]},
+ tablet:{sequential:true,steps:[
+  {key:'tablet:prepare',name:'Prepare drug & excipients',output:'Blend ingredients ready',bones:[0]},
+  {key:'tablet:blending',name:'Blending & granulation',output:'Granules / blend',bones:[1]},
+  {key:'tablet:filling',name:'Powder flow & die filling',output:'Filled dies',bones:[2]},
+  {key:'tablet:compression',name:'Compression',output:'Compressed tablets',bones:[3]},
+  {key:'tablet:coating',name:'Coating & finishing',output:'Coated / finished tablets',bones:[4]},
+  {key:'tablet:measurement',name:'Measurement & quality tests',output:'Quality test results',bones:[5]}]},
+ capsule:{sequential:true,steps:[
+  {key:'capsule:prepare',name:'Prepare fill + shells',output:'Fill + shells ready',bones:[0,1]},
+  {key:'capsule:blending',name:'Blending & granulation',output:'Blend / granules',bones:[2]},
+  {key:'capsule:filling',name:'Filling & plug formation',output:'Filled capsules',bones:[3]},
+  {key:'capsule:closing',name:'Closing & finishing',output:'Closed finished capsules',bones:[4]},
+  {key:'capsule:measurement',name:'Measurement & quality tests',output:'Quality test results',bones:[5]}]},
+ sixm:{sequential:false,steps:[
+  {key:'sixm:people',output:'Check people factors',bones:[0]},
+  {key:'sixm:machine',output:'Check machine factors',bones:[1]},
+  {key:'sixm:method',output:'Check method factors',bones:[2]},
+  {key:'sixm:material',output:'Check material factors',bones:[3]},
+  {key:'sixm:measurement',output:'Check measurement factors',bones:[4]},
+  {key:'sixm:environment',output:'Check environment factors',bones:[5]}]},
+ blank:{sequential:false,steps:[
+  {key:'blank:area1',output:'What to check here',bones:[0]},
+  {key:'blank:area2',output:'What to check here',bones:[1]},
+  {key:'blank:area3',output:'What to check here',bones:[2]},
+  {key:'blank:area4',output:'What to check here',bones:[3]}]}
 };
-function mapOutput(d,bi){
-  if(d.mapOutputs && d.mapOutputs[bi]) return d.mapOutputs[bi];
-  const defs=MAP_OUTPUTS[d.templateId]||[];
-  return defs[bi]||'Output of this step';
+function ensureBoneKeys(d){
+  const tpl=templateById(d.templateId);
+  const claimed=new Set(d.bones.map(b=>b.key).filter(Boolean));
+  d.bones.forEach(b=>{
+    if(b.key) return;
+    const ti=tpl.bones.findIndex((tb,i)=>tb.name===b.name && !claimed.has(d.templateId+':bone:'+i));
+    if(ti>=0){ b.key=d.templateId+':bone:'+ti; claimed.add(b.key); }
+  });
+  const unclaimed=tpl.bones.map((tb,i)=>d.templateId+':bone:'+i).filter(k=>!claimed.has(k));
+  const keyless=d.bones.filter(b=>!b.key);
+  // Same bone count as the template: a keyless bone is a renamed template
+  // bone, so give it the remaining template key in order. Otherwise it is a
+  // user-added bone and gets its own permanent key.
+  if(d.bones.length===tpl.bones.length && keyless.length===unclaimed.length){
+    keyless.forEach((b,i)=>{ b.key=unclaimed[i]; });
+  } else {
+    keyless.forEach(b=>{ b.key='custom:'+uid(); });
+  }
+  return d;
+}
+function mapIsSequential(d){
+  const def=MAP_STEPS[d.templateId];
+  return !def || def.sequential;
+}
+function mapOutput(d,step){
+  const saved=d.mapOutputs;
+  if(saved && !Array.isArray(saved) && typeof saved==='object' && saved[step.key])
+    return saved[step.key];
+  if(Array.isArray(saved)){
+    // Legacy format: outputs stored by bone position. Read the first bone of
+    // this step so old saved fishbones keep an output instead of crashing.
+    const legacy=step.bones.length?saved[step.bones[0].bi]:null;
+    if(legacy) return legacy;
+  }
+  return step.output||'Output of this step';
+}
+function setMapOutput(d,stepKey,value){
+  if(Array.isArray(d.mapOutputs)){
+    const migrated={};
+    mapSteps(d).forEach(st=>{ migrated[st.key]=mapOutput(d,st); });
+    d.mapOutputs=migrated;
+  }
+  if(!d.mapOutputs || typeof d.mapOutputs!=='object') d.mapOutputs={};
+  d.mapOutputs[stepKey]=value;
 }
 function mapSteps(d){
-  return d.bones.map((b,bi)=>({bone:b,bi})).filter(x=>!x.bone.na);
+  ensureBoneKeys(d);
+  const def=MAP_STEPS[d.templateId]||{sequential:true,steps:[]};
+  const byKey=new Map(d.bones.map((b,bi)=>[b.key,{bone:b,bi}]));
+  const used=new Set();
+  const steps=[];
+  def.steps.forEach(sd=>{
+    const bones=sd.bones.map(i=>byKey.get(d.templateId+':bone:'+i)).filter(Boolean);
+    bones.forEach(x=>used.add(x.bone.key));
+    const active=bones.filter(x=>!x.bone.na);
+    if(!active.length) return;
+    let name=sd.name;
+    if(sd.alternatives && active.length===1)
+      name='Make ASD — '+active[0].bone.name.replace(/\s*\(if used\)\s*/i,'');
+    if(!name) name=active[0].bone.name;
+    steps.push({key:sd.key,name,output:sd.output,bones:active,
+      causes:active.flatMap(({bone})=>bone.causes.filter(c=>c.selected).map(cause=>({bone,cause})))});
+  });
+  // User-added bones are not in the template mapping: show each as its own
+  // step/area at the end instead of dropping its causes.
+  d.bones.forEach((bone,bi)=>{
+    if(used.has(bone.key) || bone.na) return;
+    steps.push({key:'extra:'+bone.key,name:bone.name,
+      output:def.sequential?'Output of this step':'What to check here',
+      bones:[{bone,bi}],
+      causes:bone.causes.filter(c=>c.selected).map(cause=>({bone,cause}))});
+  });
+  return steps;
 }
 function buildMapTxt(d){
-  const L=['','## Process map (input / output, in order)'];
-  mapSteps(d).forEach(({bone,bi},i)=>{
-    const sel=bone.causes.filter(c=>c.selected);
-    L.push((i+1)+'. Step: '+bone.name+' -> Output: '+mapOutput(d,bi));
-    L.push('   Inputs: '+(sel.length?sel.map(c=>(c.star?'★ ':'')+c.name).join('; '):'(none chosen)'));
+  const steps=mapSteps(d), sequential=mapIsSequential(d);
+  const L=['',sequential?'## Process map (input / output, in order)'
+                        :'## Areas to check (not a sequence — these areas do not happen in order)'];
+  steps.forEach((step,i)=>{
+    const inputs=step.causes.length
+      ? step.causes.map(({bone,cause})=>(cause.star?'★ ':'')+cause.name+' ('+bone.name+')').join('; ')
+      : '(none chosen)';
+    if(sequential){
+      L.push((i+1)+'. Step: '+step.name+' -> Output: '+mapOutput(d,step));
+      L.push('   Inputs: '+inputs);
+    } else {
+      L.push('- Area: '+step.name+' -> Check: '+mapOutput(d,step));
+      L.push('   Possible causes: '+inputs);
+    }
   });
   return L.join('\n');
 }
 function buildMapSvg(d){
-  const steps=mapSteps(d);
+  const steps=mapSteps(d), sequential=mapIsSequential(d);
   const colW=258, left=100, right=115;
   const width=Math.max(900,left+steps.length*colW+right);
-  const inputLines=steps.map(({bone})=>{
-    const sel=bone.causes.filter(c=>c.selected);
-    if(!sel.length) return ['(none chosen)'];
-    return sel.flatMap(c=>wrapText((c.star?'★ ':'')+c.name,24,3));
+  const inputLines=steps.map(step=>{
+    if(!step.causes.length) return ['(none chosen)'];
+    return step.causes.flatMap(({cause})=>wrapText((cause.star?'★ ':'')+cause.name,24,3));
   });
   const maxIn=Math.max(1,...inputLines.map(l=>l.length));
-  const outY=86, stepY=216, inY=296;
+  const outY=86, stepY=216, inY=306;
   const height=inY+28+maxIn*18+64;
-  let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Process map: ${esc(d.head)}">`;
+  let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${sequential?'Process map':'Areas to check'}: ${esc(d.head)}">`;
   s+=`<rect width="${width}" height="${height}" fill="#ffffff"/>`;
-  s+=`<text x="28" y="34" font-family="system-ui,sans-serif" font-size="17" font-weight="700" fill="#17323b">Process map — ${esc(d.head)}</text>`;
-  s+=`<text x="28" y="58" font-family="system-ui,sans-serif" font-size="14.5" fill="#17323b">Read left to right. Middle box = STEP you do. Box below = INPUTS you control. Box above = OUTPUT you get and can check.</text>`;
-  // start / stop
-  s+=`<rect x="14" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="46" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Start</text>`;
-  const stopX=left+steps.length*colW+8;
-  s+=`<rect x="${stopX}" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="${stopX+32}" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Stop</text>`;
-  steps.forEach(({bone,bi},i)=>{
-    const x=left+i*colW, color=BONE_COLORS[bi%BONE_COLORS.length];
+  s+=`<text x="28" y="34" font-family="system-ui,sans-serif" font-size="17" font-weight="700" fill="#17323b">${sequential?'Process map':'Areas to check — not a sequence'} — ${esc(d.head)}</text>`;
+  s+=`<text x="28" y="58" font-family="system-ui,sans-serif" font-size="14.5" fill="#17323b">${sequential
+    ?'Read left to right. Middle box = STEP you do. Box below = INPUTS you control. Box above = OUTPUT you get and can check.'
+    :'These areas do not happen in order. Middle box = AREA to check. Box below = POSSIBLE CAUSES. Box above = what to CHECK.'}</text>`;
+  if(sequential){
+    s+=`<rect x="14" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="46" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Start</text>`;
+    const stopX=left+steps.length*colW+8;
+    s+=`<rect x="${stopX}" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="${stopX+32}" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Stop</text>`;
+  }
+  steps.forEach((step,i)=>{
+    const x=left+i*colW, color=BONE_COLORS[step.bones[0].bi%BONE_COLORS.length];
     const cx=x+colW/2-10;
-    // arrow from previous
-    const prevX=i===0?78:left+(i-1)*colW+colW-28;
-    s+=`<line x1="${prevX}" y1="${stepY+19}" x2="${x+2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${x+2},${stepY+13} ${x+2},${stepY+25} ${x+12},${stepY+19}" fill="#17323b"/>`;
-    if(i===steps.length-1){
-      s+=`<line x1="${x+colW-28}" y1="${stepY+19}" x2="${stopX-2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${stopX-2},${stepY+13} ${stopX-2},${stepY+25} ${stopX+8},${stepY+19}" fill="#17323b"/>`;
+    if(sequential){
+      const prevX=i===0?78:left+(i-1)*colW+colW-28;
+      s+=`<line x1="${prevX}" y1="${stepY+19}" x2="${x+2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${x+2},${stepY+13} ${x+2},${stepY+25} ${x+12},${stepY+19}" fill="#17323b"/>`;
+      if(i===steps.length-1){
+        const stopX=left+steps.length*colW+8;
+        s+=`<line x1="${x+colW-28}" y1="${stepY+19}" x2="${stopX-2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${stopX-2},${stepY+13} ${stopX-2},${stepY+25} ${stopX+8},${stepY+19}" fill="#17323b"/>`;
+      }
     }
-    // output box above
+    // output / check box above
     s+=`<rect x="${x+18}" y="${outY+14}" width="${colW-56}" height="52" rx="8" fill="#e0f2f1" stroke="${color}"/>`;
-    s+=`<text x="${x+28}" y="${outY+30}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">OUTPUT</text>`;
-    wrapText(mapOutput(d,bi),22,2).forEach((ln,li)=>{
+    s+=`<text x="${x+28}" y="${outY+30}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential?'OUTPUT':'CHECK'}</text>`;
+    wrapText(mapOutput(d,step),22,2).forEach((ln,li)=>{
       s+=`<text x="${cx}" y="${outY+48+li*15}" font-family="system-ui,sans-serif" font-size="14" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
     });
     s+=`<line x1="${cx}" y1="${stepY}" x2="${cx}" y2="${outY+66}" stroke="${color}" stroke-width="1.6"/>`;
-    // step box
-    s+=`<rect x="${x+18}" y="${stepY}" width="${colW-56}" height="52" rx="8" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
-    s+=`<text x="${x+28}" y="${stepY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">STEP ${i+1}</text>`;
-    wrapText(bone.name,22,2).forEach((ln,li)=>{
-      s+=`<text x="${cx}" y="${stepY+36+li*15}" font-family="system-ui,sans-serif" font-size="14.5" font-weight="700" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
+    // step / area box
+    s+=`<rect x="${x+18}" y="${stepY}" width="${colW-56}" height="72" rx="8" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
+    s+=`<text x="${x+28}" y="${stepY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential?'STEP '+(i+1):'AREA'}</text>`;
+    const nameLines=wrapText(step.name,22,3);
+    nameLines.forEach((ln,li)=>{
+      const y=stepY+(nameLines.length>2?36:44)+li*14-(nameLines.length>2?0:(nameLines.length-1)*7);
+      s+=`<text x="${cx}" y="${y}" font-family="system-ui,sans-serif" font-size="14.5" font-weight="700" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
     });
-    // inputs box below
+    // inputs / possible causes box below
     const inH=28+inputLines[i].length*18;
     s+=`<rect x="${x+18}" y="${inY}" width="${colW-56}" height="${inH}" rx="8" fill="#f4f8f9" stroke="${color}"/>`;
-    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">INPUTS — you control</text>`;
+    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential?'INPUTS — you control':'POSSIBLE CAUSES'}</text>`;
     inputLines[i].forEach((ln,li)=>{
       s+=`<text x="${x+28}" y="${inY+38+li*18}" font-family="system-ui,sans-serif" font-size="13.5" fill="#17323b">${esc(ln)}</text>`;
     });
@@ -399,13 +528,42 @@ function downloadPng(d, onError, svgOverride, suffix){
 }
 
 /* ---------- library (localStorage, explicit Save only) ---------- */
+let libraryError='', corruptLibraryRaw=null, confirmFreshLibrary=false;
 function loadLibrary(){
-  try{ const raw=localStorage.getItem(LS_KEY); const arr=raw?JSON.parse(raw):[];
-       return Array.isArray(arr)?arr:[]; }catch(e){ return []; }
+  let raw=null;
+  try{ raw=localStorage.getItem(LS_KEY); }catch(e){
+    libraryError='Your saved fishbones could not be read in this browser.';
+    return [];
+  }
+  if(raw===null || raw===''){ libraryError=''; corruptLibraryRaw=null; return []; }
+  try{
+    const arr=JSON.parse(raw);
+    if(!Array.isArray(arr)) throw new Error('not a list');
+    libraryError=''; corruptLibraryRaw=null;
+    return arr;
+  }catch(e){
+    // Damaged saved data: keep the raw text, warn, and block every write
+    // until the user downloads a copy and explicitly chooses to start fresh.
+    // Returning [] here must never lead to silently overwriting the data.
+    corruptLibraryRaw=raw;
+    libraryError='Your saved fishbones in this browser look damaged, so they cannot be opened. '+
+      'They have NOT been deleted. Download a copy of the damaged data first, then choose whether to start fresh.';
+    return [];
+  }
 }
-function storeLibrary(arr){ localStorage.setItem(LS_KEY, JSON.stringify(arr)); }
+function storeLibrary(arr){
+  if(libraryError) throw new Error('library damaged');
+  localStorage.setItem(LS_KEY, JSON.stringify(arr));
+}
+function startFreshLibrary(){
+  try{ localStorage.removeItem(LS_KEY); }catch(e){}
+  libraryError=''; corruptLibraryRaw=null; confirmFreshLibrary=false;
+}
 function saveDiagram(){
+  loadLibrary();
+  if(libraryError) return libraryError+' Saving is blocked so nothing is overwritten.';
   if(!diagram.head.trim()) return 'Write one clear head first, then Save.';
+  ensureBoneKeys(diagram);
   const lib=loadLibrary(); const now=new Date().toISOString();
   if(!diagram.id){ diagram.id=uid(); diagram.createdAt=now; }
   diagram.updatedAt=now;
@@ -416,15 +574,20 @@ function saveDiagram(){
   markClean(); return '';
 }
 function duplicateDiagram(id){
-  if(duplicating) return; duplicating=true;
-  const lib=loadLibrary(); const src=lib.find(x=>x.id===id);
-  if(src){ const copy=clone(src); copy.id=uid();
-    copy.title=(src.title+' (copy)').slice(0,200); copy.titleManual=true;
-    copy.createdAt=copy.updatedAt=new Date().toISOString();
-    lib.unshift(copy); try{ storeLibrary(lib); }catch(e){} }
-  duplicating=false; render();
+  // A duplicate opens as an UNSAVED copy, like any new fishbone. It is kept
+  // only if the user taps Save — Duplicate never writes to storage itself.
+  const src=loadLibrary().find(x=>x.id===id);
+  if(!src) return;
+  const copy=clone(src);
+  copy.id=null; copy.createdAt=null; copy.updatedAt=null;
+  copy.title=(src.title+' (copy)').slice(0,200); copy.titleManual=true;
+  ensureBoneKeys(copy);
+  diagram=copy; savedSnapshot='__unsaved__'; saveError=''; pngError='';
+  view='result'; render();
 }
 function queueDelete(id){
+  loadLibrary();
+  if(libraryError){ render(); return; }
   if(!deleteQueue.includes(id)) deleteQueue.push(id);
   confirmDeleteId=null; processDeleteQueue(); render();
 }
@@ -432,8 +595,11 @@ function processDeleteQueue(){
   if(deletingId || !deleteQueue.length) return;
   deletingId=deleteQueue.shift();
   setTimeout(()=>{
-    const lib=loadLibrary().filter(x=>x.id!==deletingId);
-    try{ storeLibrary(lib); }catch(e){}
+    loadLibrary();
+    if(!libraryError){
+      const lib=loadLibrary().filter(x=>x.id!==deletingId);
+      try{ storeLibrary(lib); }catch(e){}
+    }
     deletingId=null; processDeleteQueue(); render();
   },180);
 }
@@ -571,7 +737,19 @@ function renderHome(){
 function renderLibrary(){
   const lib=loadLibrary().slice().sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
   let h=`<h2>Your fishbones</h2><p class="note">Only fishbones you saved appear here. Making a new one adds nothing.
-  Saved fishbones stay in this browser on this device.</p>`;
+  Saved fishbones stay in this browser on this device. Duplicate opens an unsaved copy — it is kept only if you tap Save.</p>`;
+  if(libraryError){
+    h+=`<div class="warn" role="alert"><strong>Saved fishbones look damaged.</strong>
+    <p>${esc(libraryError)}</p>
+    <div class="row">
+      <button type="button" class="btn plain" id="downloadCorrupt">Download damaged data copy</button>
+      ${confirmFreshLibrary
+        ? `<button type="button" class="btn danger" id="confirmFresh">Yes, delete damaged data and start fresh</button>
+           <button type="button" class="btn plain" id="keepCorrupt">Keep it for now</button>`
+        : `<button type="button" class="btn plain" id="askFresh">Start fresh…</button>`}
+    </div></div>`;
+    return h;
+  }
   if(deleteQueue.length||deletingId) h+='<p class="note" role="status">Deleting…</p>';
   if(!lib.length) return h+'<div class="panel">None saved yet. When you tap Save on a fishbone, it will appear here.</div>';
   lib.forEach(d=>{
@@ -584,7 +762,7 @@ function renderLibrary(){
       <div class="meta">${esc(d.formulation)} · ${sel} causes chosen · ★ ${stars} · edited ${esc(when)}</div></div>
       <div class="row" style="margin:0">
       <button type="button" class="btn ghost" data-open="${d.id}" ${pending?'disabled':''}>Open</button>
-      <button type="button" class="btn plain" data-duplicate="${d.id}" ${pending||duplicating?'disabled':''}>Duplicate</button>
+      <button type="button" class="btn plain" data-duplicate="${d.id}" ${pending?'disabled':''} title="Opens an unsaved copy — tap Save to keep it">Duplicate</button>
       ${confirmDeleteId===d.id
         ? `<button type="button" class="btn danger" data-confirmdelete="${d.id}">Yes, delete</button>
            <button type="button" class="btn plain" data-keepdelete="1">Keep it</button>`
@@ -683,9 +861,20 @@ function bindHome(){
     wizard=freshWizard(); wizard.templateId=keepTemplate; wizard.mode=keepMode;
     view='result'; render();
   };
+  const dlCorrupt=$('#downloadCorrupt');
+  if(dlCorrupt) dlCorrupt.onclick=()=>{
+    if(corruptLibraryRaw!==null)
+      downloadBlob(new Blob([corruptLibraryRaw],{type:'text/plain'}),'fishbone-damaged-saved-data.txt');
+  };
+  const askFresh=$('#askFresh');
+  if(askFresh) askFresh.onclick=()=>{ confirmFreshLibrary=true; render(); };
+  const keepCorrupt=$('#keepCorrupt');
+  if(keepCorrupt) keepCorrupt.onclick=()=>{ confirmFreshLibrary=false; render(); };
+  const confirmFresh=$('#confirmFresh');
+  if(confirmFresh) confirmFresh.onclick=()=>{ startFreshLibrary(); render(); };
   app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{
     const d=loadLibrary().find(x=>x.id===b.dataset.open);
-    if(d){ diagram=clone(d); markClean(); view='result'; render(); }
+    if(d){ diagram=ensureBoneKeys(clone(d)); markClean(); view='result'; render(); }
   });
   app.querySelectorAll('[data-duplicate]').forEach(b=>b.onclick=()=>duplicateDiagram(b.dataset.duplicate));
   app.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{ confirmDeleteId=b.dataset.delete; render(); });
@@ -757,7 +946,7 @@ function renderResult(){
 
 
   <section class="panel"><h2 style="margin-top:0">Ask AI to check this (optional)</h2>
-  <p>No key, no account here. A button copies a ready prompt with your whole fishbone and opens ChatGPT or Gemini — you paste it there yourself, so you see exactly what you send. AI can be wrong: treat its answer as ideas to verify, not proof.</p>
+  <p>This tool has no built-in AI, no key and no account. A button copies a ready prompt with your whole fishbone and opens ChatGPT or Gemini — you paste it there yourself, so only what you paste goes to that AI service, and you see exactly what you send. AI can be wrong: treat its answer as ideas to verify, not proof.</p>
   <div class="row">
     <button type="button" class="btn plain" data-aicheck="https://chatgpt.com/">Copy prompt + open ChatGPT</button>
     <button type="button" class="btn plain" data-aicheck="https://gemini.google.com/app">Copy prompt + open Gemini</button>
@@ -768,14 +957,16 @@ function renderResult(){
 
   <section class="panel"><button class="btn plain" id="mapToggle" type="button" aria-expanded="${showMap}">
     ${showMap?'Hide process map':'Process map — input / output (optional)'}</button>
-  <p class="note">Read left to right: middle box is the step you do, box below is inputs you control, box above is output you get and can check. It uses your fishbone — nothing extra to fill.</p>
+  <p class="note">${mapIsSequential(d)
+    ?'Read left to right: middle box is the step you do, box below is inputs you control, box above is output you get and can check. Material bones are grouped into preparation steps; alternative processes are one step labelled OR. It uses your fishbone — nothing extra to fill.'
+    :'These areas do not happen in order, so there is no Start/Stop sequence. Middle box is an area to check, box below is possible causes, box above is what to check. It uses your fishbone — nothing extra to fill.'}</p>
   ${showMap?`<div class="picwrap">${buildMapSvg(d)}</div>
   <div class="row">
     <button class="btn plain" id="dlMapPng" type="button">Download map picture (PNG)</button>
     <button class="btn plain" id="dlMapSvg" type="button">Map for editing (SVG)</button>
   </div>
-  <h3>Step outputs (edit if wrong)</h3>
-  ${mapSteps(d).map(({bone,bi})=>`<label>${esc(bone.name)} output<input type="text" maxlength="120" value="${esc(mapOutput(d,bi))}" data-mapout="${bi}"></label>`).join('')}
+  <h3>${mapIsSequential(d)?'Step outputs':'What to check'} (edit if wrong)</h3>
+  ${mapSteps(d).map(step=>`<label>${esc(step.name)} — ${mapIsSequential(d)?'output':'check'}<input type="text" maxlength="120" value="${esc(mapOutput(d,step))}" data-mapout="${esc(step.key)}"></label>`).join('')}
   `:''}</section>
 
   <section class="panel"><button class="btn plain" id="laterToggle" type="button" aria-expanded="${showLater}">
@@ -918,8 +1109,7 @@ function bindResult(){
   const dms=$('#dlMapSvg');
   if(dms) dms.onclick=()=>downloadBlob(new Blob([buildMapSvg(d)],{type:'image/svg+xml'}),safeFilename(d)+'-process-map.svg');
   app.querySelectorAll('[data-mapout]').forEach(i=>{ i.oninput=()=>{
-    if(!Array.isArray(d.mapOutputs)) d.mapOutputs=[];
-    d.mapOutputs[+i.dataset.mapout]=i.value;
+    setMapOutput(d,i.dataset.mapout,i.value);
   }; i.onchange=()=>renderResult(); });
   $('#laterToggle').onclick=()=>{ showLater=!showLater; renderResult(); };
   $('#editToggle').onclick=()=>{ showEdit=!showEdit; renderResult(); };
@@ -985,7 +1175,7 @@ function bindResult(){
     renderResult(); });
   const addBone=$('#addBone');
   if(addBone) addBone.onclick=()=>{ if(d.bones.length<16)
-    d.bones.push({name:'New bone',prompt:'Rename this bone to a group of possible causes.',na:false,causes:[]});
+    d.bones.push({key:'custom:'+uid(),name:'New bone',prompt:'Rename this bone to a group of possible causes.',na:false,causes:[]});
     renderResult(); };
   $('#saveBtn').onclick=()=>{
     saveError=saveDiagram(); renderResult();

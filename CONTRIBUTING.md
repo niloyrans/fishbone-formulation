@@ -11,8 +11,10 @@ Thanks for helping make fishbone-formulation clearer and more accurate.
 
 ## Scope rules (please keep)
 
-- No DoE / experiment design. No AI generation. No parameter-value or
-  target-product-profile forms. No accounts, servers, or tracking.
+- No DoE / experiment design. No built-in AI or AI generation inside the
+  tool (the optional AI check stays copy-paste, with the user pasting).
+  No parameter-value or target-product-profile forms. No accounts, servers,
+  or tracking.
 - Nothing is pre-tapped: the app never chooses causes for the user.
 - Suggestions are possible causes, not proof. Avoid overclaims
   ("often" / "may" / "none detected" where that is the honest wording).

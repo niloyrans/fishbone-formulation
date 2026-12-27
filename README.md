@@ -8,7 +8,8 @@ before experiments:
 > **What one result do I want — or what one problem happened — what could
 > cause it, and what will I check first?**
 
-No account. No server. No AI. Your fishbones stay in your own browser.
+No account. No server. No tracking. No built-in AI. Your fishbones stay
+in your own browser (see the optional copy-paste AI check below).
 
 **Try it live:** https://niloyrans.github.io/fishbone-formulation/
 
@@ -26,9 +27,11 @@ No account. No server. No AI. Your fishbones stay in your own browser.
 - **Formulation-first**: templates for amorphous nanoparticles (ANP),
   amorphous solid dispersion (ASD), co-amorphous, nanocrystal/nanosuspension,
   tablet, and capsule — plus a classic 6M template and a blank one.
-- **Private by design**: it runs entirely in your browser. Nothing is sent
-  anywhere. A fishbone is kept only if you tap **Save**, and then it is
-  stored only in your browser's local storage on your device.
+- **Private by design**: it runs entirely in your browser, with no account,
+  server, or tracking. A fishbone is kept only if you tap **Save**, and then
+  it is stored only in your browser's local storage on your device. The one
+  exception is the optional AI check below, which works by copy-paste: only
+  what you paste into that AI service goes there.
 
 ## What it is not
 
@@ -40,10 +43,12 @@ No account. No server. No AI. Your fishbones stay in your own browser.
   experiment is a separate step with separate tools.
 - **Not risk calculation.** There are no scores, no parameter values to
   enter, and no ideal targets prescribed. Fishbone thinking is qualitative.
-- **Not AI.** If you type your goal in your own words, simple keyword
+- **No built-in AI.** If you type your goal in your own words, simple keyword
   matching may *propose* a template — it shows its guess and asks you to
   confirm. It does not understand you like a person, and nothing is filled
-  in silently. Causes are never chosen for you: nothing is pre-tapped.
+  in silently. Causes are never chosen for you: nothing is pre-tapped. The
+  optional AI check (below) is copy-paste only: this tool never calls an AI
+  service itself.
 
 ## How to use (4 steps)
 
@@ -81,6 +86,36 @@ More than 5 stars gets a gentle reminder, never a block.
   cause *Mattered / Did not matter / Not sure* with a short note. It is a
   memory aid only — nothing automatic happens, and your lab notebook is
   enough if you prefer it.
+
+## Process map (input / output, optional)
+
+On the result screen, **Process map — input / output (optional)** shows the
+same chosen causes in step order: middle box is the step you do, the box
+below is inputs you control, and the box above is the output you get and can
+check. It uses your fishbone — there is nothing extra to fill. Step outputs
+are prefilled and editable, the map can be downloaded as PNG/SVG, and it is
+included in the downloaded list and in the AI-check prompt.
+
+Bones are categories, not always process steps, so the map groups them
+honestly: material bones merge into a preparation step, and alternative
+processes merge into one step labelled **OR** (for ASD: spray drying OR
+hot-melt extrusion — you do one, not both in sequence). Classic 6M and Blank
+are not a sequence at all, so their map is shown as **areas to check**, with
+no Start/Stop arrows.
+
+## Optional AI check (copy-paste)
+
+**Ask AI to check this (optional)** on the result screen copies a ready
+prompt containing your whole fishbone (including the process map) and opens
+ChatGPT or Gemini. You paste it there yourself. There is no API key, no
+account in this tool, and no built-in AI: this tool sends nothing anywhere,
+and only what you paste goes to the AI service you choose, under that
+service's terms — so do not paste anything you would not share with it.
+
+The prompt asks the AI to assess your head, selected causes, missing causes
+and check-first stars, with reasoning and uncertainty, and tells it never to
+give a final "matters / does not matter" verdict or invent references. AI
+answers are ideas to verify with your own lab data, not proof.
 
 ## Templates
 
@@ -161,9 +196,11 @@ Issues and pull requests are welcome, especially:
 - wording a beginner would not understand (simple English is a feature);
 - phone-layout or accessibility problems.
 
-Please keep the scope: no DoE, no AI generation, no parameter-value forms,
-no accounts, no tracking. New features must answer: *what decision does
-this help the user make, and what happens if we leave it out?*
+Please keep the scope: no DoE, no built-in AI or AI generation inside the
+tool (the optional AI check stays copy-paste, with the user pasting), no
+parameter-value forms, no accounts, no servers, no tracking. New features
+must answer: *what decision does this help the user make, and what happens
+if we leave it out?*
 
 ## License
 
