@@ -207,6 +207,87 @@ function buildSvg(d){
 }
 
 /* ---------- plain-text list ---------- */
+
+/* ---------- optional process (I/O) map: same data, sequence view ---------- */
+const MAP_OUTPUTS={
+ anp:['Drug ready to dissolve','Polymer / stabilizer ready','Clear drug solution','Nanoparticle suspension','Dried ANP powder','Measured result'],
+ asd:['Drug characterised','Blend / feed ready','Spray-dried ASD powder','Extrudate','Milled ASD powder','Measured result'],
+ coamorphous:['Drug characterised','Coformer chosen','Mixture composition set','Co-amorphous solid','Dissolution profile','Measured result'],
+ nanocrystal:['Drug crystals ready','Stabilizer solution ready','Nanosuspension','Handled suspension','Dried / redispersed product','Measured result'],
+ tablet:['Blend ingredients ready','Granules / blend','Filled dies','Compressed tablets','Coated / finished tablets','Quality test results'],
+ capsule:['Fill formulation ready','Shells ready','Blend / granules','Filled capsules','Closed finished capsules','Quality test results'],
+ sixm:['People ready','Machine ready','Method followed','Material ready','Measurement result','Environment controlled'],
+ blank:['Output 1','Output 2','Output 3','Output 4']
+};
+function mapOutput(d,bi){
+  if(d.mapOutputs && d.mapOutputs[bi]) return d.mapOutputs[bi];
+  const defs=MAP_OUTPUTS[d.templateId]||[];
+  return defs[bi]||'Output of this step';
+}
+function mapSteps(d){
+  return d.bones.map((b,bi)=>({bone:b,bi})).filter(x=>!x.bone.na);
+}
+function buildMapTxt(d){
+  const L=['','## Process map (input / output, in order)'];
+  mapSteps(d).forEach(({bone,bi},i)=>{
+    const sel=bone.causes.filter(c=>c.selected);
+    L.push((i+1)+'. Step: '+bone.name+' -> Output: '+mapOutput(d,bi));
+    L.push('   Inputs: '+(sel.length?sel.map(c=>(c.star?'★ ':'')+c.name).join('; '):'(none chosen)'));
+  });
+  return L.join('\n');
+}
+function buildMapSvg(d){
+  const steps=mapSteps(d);
+  const colW=235, left=95, right=95;
+  const width=Math.max(900,left+steps.length*colW+right);
+  const inputLines=steps.map(({bone})=>{
+    const sel=bone.causes.filter(c=>c.selected);
+    if(!sel.length) return ['(none chosen)'];
+    return sel.flatMap(c=>wrapText((c.star?'★ ':'')+c.name,24,3));
+  });
+  const maxIn=Math.max(1,...inputLines.map(l=>l.length));
+  const outY=26, stepY=150, inY=225;
+  const height=inY+24+maxIn*16+36;
+  let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Process map: ${esc(d.head)}">`;
+  s+=`<rect width="${width}" height="${height}" fill="#ffffff"/>`;
+  s+=`<text x="24" y="24" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#17323b">Process map — ${esc(d.head)}</text>`;
+  // start / stop
+  s+=`<rect x="14" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="46" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Start</text>`;
+  const stopX=left+steps.length*colW+8;
+  s+=`<rect x="${stopX}" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="${stopX+32}" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Stop</text>`;
+  steps.forEach(({bone,bi},i)=>{
+    const x=left+i*colW, color=BONE_COLORS[bi%BONE_COLORS.length];
+    const cx=x+colW/2-10;
+    // arrow from previous
+    const prevX=i===0?78:left+(i-1)*colW+colW-28;
+    s+=`<line x1="${prevX}" y1="${stepY+19}" x2="${x+2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${x+2},${stepY+13} ${x+2},${stepY+25} ${x+12},${stepY+19}" fill="#17323b"/>`;
+    if(i===steps.length-1){
+      s+=`<line x1="${x+colW-28}" y1="${stepY+19}" x2="${stopX-2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${stopX-2},${stepY+13} ${stopX-2},${stepY+25} ${stopX+8},${stepY+19}" fill="#17323b"/>`;
+    }
+    // output box above
+    s+=`<rect x="${x+18}" y="${outY+14}" width="${colW-56}" height="52" rx="8" fill="#e0f2f1" stroke="${color}"/>`;
+    wrapText(mapOutput(d,bi),22,3).forEach((ln,li)=>{
+      s+=`<text x="${cx}" y="${outY+36+li*15}" font-family="system-ui,sans-serif" font-size="12.5" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
+    });
+    s+=`<line x1="${cx}" y1="${stepY}" x2="${cx}" y2="${outY+66}" stroke="${color}" stroke-width="1.6"/><polygon points="${cx-5},${outY+72} ${cx+5},${outY+72} ${cx},${outY+62}" fill="${color}"/>`;
+    // step box
+    s+=`<rect x="${x+18}" y="${stepY}" width="${colW-56}" height="52" rx="8" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
+    wrapText(bone.name,22,3).forEach((ln,li)=>{
+      s+=`<text x="${cx}" y="${stepY+24+li*15}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
+    });
+    // inputs box below
+    const inH=24+inputLines[i].length*16;
+    s+=`<rect x="${x+18}" y="${inY}" width="${colW-56}" height="${inH}" rx="8" fill="#f4f8f9" stroke="${color}"/>`;
+    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">INPUTS</text>`;
+    inputLines[i].forEach((ln,li)=>{
+      s+=`<text x="${x+28}" y="${inY+36+li*16}" font-family="system-ui,sans-serif" font-size="12" fill="#17323b">${esc(ln)}</text>`;
+    });
+  });
+  s+=`<text x="24" y="${height-14}" font-family="system-ui,sans-serif" font-size="12.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first. Fishbone brainstorms causes; this map shows where each cause acts.</text>`;
+  s+='</svg>';
+  return s;
+}
+
 const STATUS_LABEL={mattered:'Mattered',didnot:'Did not matter',notsure:'Not sure'};
 function buildTxt(d){
   const L=[];
@@ -246,6 +327,7 @@ function buildTxt(d){
   let any=false;
   d.bones.forEach(b=>{ if(b.na) return; b.causes.filter(c=>!c.selected).forEach(c=>{ L.push('- '+c.name+' ('+b.name+')'); any=true; }); });
   if(!any) L.push('- (none)');
+  L.push(buildMapTxt(d));
   L.push('');
   return L.join('\n');
 }
@@ -293,8 +375,8 @@ function downloadBlob(blob, filename){
 }
 function downloadSvg(d){ downloadBlob(new Blob([buildSvg(d)],{type:'image/svg+xml'}), safeFilename(d)+'.svg'); }
 function downloadTxt(d){ downloadBlob(new Blob([buildTxt(d)],{type:'text/plain'}), safeFilename(d)+'-list.txt'); }
-function downloadPng(d, onError){
-  const svg=buildSvg(d);
+function downloadPng(d, onError, svgOverride, suffix){
+  const svg=svgOverride||buildSvg(d);
   const m=svg.match(/width="(\d+)" height="(\d+)"/);
   const w=+m[1], h=+m[2];
   const scale=Math.min(2,4096/w,4096/h,Math.sqrt(16000000/(w*h)));
@@ -306,7 +388,7 @@ function downloadPng(d, onError){
       const ctx=canvas.getContext('2d');
       ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,canvas.width,canvas.height);
       ctx.drawImage(img,0,0,canvas.width,canvas.height);
-      canvas.toBlob(b=>{ if(b) downloadBlob(b,safeFilename(d)+'.png'); else onError&&onError(); },'image/png');
+      canvas.toBlob(b=>{ if(b) downloadBlob(b,safeFilename(d)+(suffix||'')+'.png'); else onError&&onError(); },'image/png');
     }catch(e){ onError&&onError(); }
   };
   img.onerror=()=>onError&&onError();
@@ -609,7 +691,7 @@ function bindHome(){
 }
 
 /* ---------- rendering: result ---------- */
-let showLater=false, showEdit=false, showList=false, saveError='', pngError='', copied=false;
+let showLater=false, showEdit=false, showList=false, showMap=false, saveError='', pngError='', copied=false;
 let editWhyOpen=new Set(), editMoreOpen=new Set(), confirmRemoveBone=-1, confirmDeleteCause='';
 function guardLeave(action){
   if(!isDirty()){ action(); return; }
@@ -679,6 +761,19 @@ function renderResult(){
     <button type="button" class="btn ghost" id="copyAiPrompt" type="button">Copy prompt only</button>
   </div>
   <p class="note" id="aiCopyNote" role="status"></p></section>
+
+
+  <section class="panel"><button class="btn plain" id="mapToggle" type="button" aria-expanded="${showMap}">
+    ${showMap?'Hide process map':'Process map — input / output (optional)'}</button>
+  <p class="note">Fishbone brainstorms causes. Process map shows the same causes in step order — where each one acts and where to measure. Nothing extra to fill: it uses your fishbone.</p>
+  ${showMap?`<div class="picwrap">${buildMapSvg(d)}</div>
+  <div class="row">
+    <button class="btn plain" id="dlMapPng" type="button">Download map picture (PNG)</button>
+    <button class="btn plain" id="dlMapSvg" type="button">Map for editing (SVG)</button>
+  </div>
+  <h3>Step outputs (edit if wrong)</h3>
+  ${mapSteps(d).map(({bone,bi})=>`<label>${esc(bone.name)} output<input type="text" maxlength="120" value="${esc(mapOutput(d,bi))}" data-mapout="${bi}"></label>`).join('')}
+  `:''}</section>
 
   <section class="panel"><button class="btn plain" id="laterToggle" type="button" aria-expanded="${showLater}">
     ${showLater?'Hide':'Later: record what happened (optional)'}</button>
@@ -813,6 +908,16 @@ function bindResult(){
     const note=$('#aiCopyNote');
     if(note) note.textContent=ok?'Prompt copied \u2713 Paste it into ChatGPT, Gemini, or any AI you use.':'Copy failed in this browser \u2014 use Download list instead.';
   };
+
+  $('#mapToggle').onclick=()=>{ showMap=!showMap; renderResult(); };
+  const dmp=$('#dlMapPng');
+  if(dmp) dmp.onclick=()=>downloadPng(d,()=>{ pngError='The map PNG could not be made in this browser. Try “Map for editing (SVG)” instead.'; renderResult(); },buildMapSvg(d),'-process-map');
+  const dms=$('#dlMapSvg');
+  if(dms) dms.onclick=()=>downloadBlob(new Blob([buildMapSvg(d)],{type:'image/svg+xml'}),safeFilename(d)+'-process-map.svg');
+  app.querySelectorAll('[data-mapout]').forEach(i=>{ i.oninput=()=>{
+    if(!Array.isArray(d.mapOutputs)) d.mapOutputs=[];
+    d.mapOutputs[+i.dataset.mapout]=i.value;
+  }; i.onchange=()=>renderResult(); });
   $('#laterToggle').onclick=()=>{ showLater=!showLater; renderResult(); };
   $('#editToggle').onclick=()=>{ showEdit=!showEdit; renderResult(); };
   $('#listToggle').onclick=()=>{ showList=!showList; renderResult(); };
