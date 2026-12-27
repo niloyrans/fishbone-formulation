@@ -154,9 +154,9 @@ function wrapText(text, maxChars, maxLines){
 function buildSvg(d){
   const bones=d.bones;
   const maxSel=Math.max(1,...bones.map(b=>b.na?0:b.causes.filter(c=>c.selected).length));
-  const colW=185, headW=250, left=70;
-  const width=Math.max(900, left+bones.length*colW+headW+30);
-  const half=150+maxSel*46, spineY=half+40;
+  const colW=215, headW=250, left=80;
+  const width=Math.max(980, left+bones.length*colW+headW+30);
+  const half=140+maxSel*62, spineY=half+46;
   const noteLines=d.note?wrapText('Note: '+d.note,118,3):[];
   const height=spineY+half+30+noteLines.length*16+34;
   const headX=width-headW-16, headY=spineY-62;
@@ -179,14 +179,15 @@ function buildSvg(d){
       const sel=b.causes.filter(c=>c.selected);
       sel.forEach((c,ci)=>{
         const label=(c.star?'★ ':'')+c.name;
-        const lines=wrapText(label,21,3);
-        const baseY=top?spineY-26-ci*46:spineY+34+ci*46;
+        const lines=wrapText(label,20,3);
+        // spread causes evenly along the bone, label left of its tick
+        const t=(ci+1)/(sel.length+1);
+        const px=x+78*t, py=spineY+(endY-spineY)*t;
+        s+=`<line x1="${px-30}" y1="${py}" x2="${px}" y2="${py}" stroke="${color}" stroke-width="1.6"/>`;
         lines.forEach((ln,li)=>{
-          const y=top?baseY-(lines.length-1-li)*13:baseY+li*13;
-          s+=`<text x="${x+6}" y="${y}" font-family="system-ui,sans-serif" font-size="11.5" fill="#17323b">${esc(ln)}</text>`;
+          const y=py+4+(li-(lines.length-1)/2)*14;
+          s+=`<text x="${px-36}" y="${y}" font-family="system-ui,sans-serif" font-size="12.5" fill="#17323b" text-anchor="end">${esc(ln)}</text>`;
         });
-        const tickY=top?baseY+6:baseY-8;
-        s+=`<line x1="${x+18}" y1="${tickY}" x2="${x+52}" y2="${tickY+(top?-14:14)}" stroke="${color}" stroke-width="1.6"/>`;
       });
     }
   });
