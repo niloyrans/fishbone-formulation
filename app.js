@@ -25,7 +25,7 @@ let keywordDismissedFor = '';
 
 function freshWizard() {
   return { step:1, templateId:'anp', mode:'goal', head:'', note:'',
-           chosen:new Set(), custom:[], moreOpen:new Set(), whyOpen:new Set(), error:'' };
+           chosen:new Set(), custom:[], customDrafts:{}, moreOpen:new Set(), whyOpen:new Set(), error:'' };
 }
 function templateById(id){ return TEMPLATES.find(t=>t.id===id) || TEMPLATES[0]; }
 function wizardTemplate(){ return templateById(wizard.templateId); }
@@ -58,12 +58,19 @@ function lev(a,b){ const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 99;
   for(let j=0;j<=n;j++) d[0][j]=j;
   for(let i=1;i<=m;i++) for(let j=1;j<=n;j++) d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
   return d[m][n]; }
+const UNCOVERED_SYSTEMS=['emulsion','liposome','hydrogel','micelle','niosome','dendrimer','implant','injection','cream','ointment'];
 function keywordHit(text, words){
+  // Whole words / whole phrases only: 'low' must not match inside 'slow' or
+  // 'below', and 'dispersion' must not fuzzy-match 'redispersion'.
   const hits=[];
+  const tokens=text.split(/[^a-z0-9-]+/).filter(Boolean);
   for(const w of words){
-    if(text.includes(w)){ hits.push(w); continue; }
-    if(!w.includes(' ') && w.length>=5){
-      for(const tok of text.split(/[^a-z-]+/).filter(Boolean)){
+    const phrase=new RegExp('(^|[^a-z0-9-])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^a-z0-9-]|$)');
+    if(phrase.test(text)){ hits.push(w); continue; }
+    if(!w.includes(' ') && !w.includes('-') && w.length>=5){
+      for(const tok of tokens){
+        if(tok.length<5) continue;
+        if(w.includes(tok) || tok.includes(w)) continue; // no substring fuzzy ties
         if(lev(tok,w) <= (w.length>=9?2:1)){ hits.push(w); break; }
       }
     }
@@ -87,6 +94,10 @@ function keywordProposal(head){
   else if(gHits.length>pHits.length || /\d+\s*[–-]\s*\d+/.test(text)) mode='goal';
   let topic=null;
   for(const [name,words] of TOPIC_KEYWORDS){ if(keywordHit(text,words).length){ topic=name; break; } }
+  if(!best){
+    const uncovered=UNCOVERED_SYSTEMS.find(w=>keywordHit(text,[w]).length);
+    if(uncovered) return { uncovered, templateId:null, mode:null, topic, matched:[uncovered] };
+  }
   const newTemplate = best && best.templateId!==wizard.templateId ? best.templateId : null;
   const newMode = mode && mode!==wizard.mode ? mode : null;
   if(!newTemplate && !newMode) return null;   // no box unless it proposes a change
@@ -138,6 +149,15 @@ function buildExample(mode){
            templateId:'anp', bones, createdAt:null, updatedAt:null };
 }
 
+function exampleCopy(mode){
+  // Starting point only: never copy the example's fake facts/evidence into
+  // the user's own fishbone. Selected causes/stars stay as editable ideas.
+  const d=buildExample(mode);
+  d.note='';
+  d.bones.forEach(b=>b.causes.forEach(c=>{ c.status=''; c.evidence=''; }));
+  return d;
+}
+
 /* ---------- picture (SVG) ---------- */
 function wrapText(text, maxChars, maxLines){
   const words=String(text||'').split(/\s+/).filter(Boolean); const lines=[]; let line='';
@@ -155,7 +175,7 @@ function wrapText(text, maxChars, maxLines){
 function buildSvg(d){
   const bones=d.bones;
   const maxSel=Math.max(1,...bones.map(b=>b.na?0:b.causes.filter(c=>c.selected).length));
-  const colW=250, headW=260, left=110;
+  const colW=215, headW=260, left=100;
   // Extra gap before the head: last-bone cause labels extend right of their
   // tick and must never run underneath the head box.
   const width=Math.max(980, left+bones.length*colW+headW+90);
@@ -171,27 +191,27 @@ function buildSvg(d){
   s+=`<polygon points="${headX-8},${spineY-8} ${headX-8},${spineY+8} ${headX+4},${spineY}" fill="#17323b"/>`;
   bones.forEach((b,i)=>{
     const top=i%2===0, color=b.na?'#9ca3af':BONE_COLORS[i%BONE_COLORS.length];
-    const x=left+i*colW+120, endX=x-95, endY=top?spineY-half+70:spineY+half-70;
+    const x=left+i*colW+105, endX=x-82, endY=top?spineY-half+70:spineY+half-70;
     s+=`<line x1="${x}" y1="${spineY}" x2="${endX}" y2="${endY}" stroke="${color}" stroke-width="3" ${b.na?'stroke-dasharray="7 6"':''}/>`;
-    const nameLines=wrapText(b.name+(b.na?' (N/A)':''),19,3);
+    const nameLines=wrapText(b.name+(b.na?' (N/A)':''),17,3);
     nameLines.forEach((ln,li)=>{
       const y=top?endY-14-(nameLines.length-1-li)*15:endY+24+li*15;
-      s+=`<text x="${endX}" y="${y}" font-family="system-ui,sans-serif" font-size="14.5" font-weight="700" fill="${color}" text-anchor="middle">${esc(ln)}</text>`;
+      s+=`<text x="${endX}" y="${y}" font-family="system-ui,sans-serif" font-size="16" font-weight="700" fill="${color}" text-anchor="middle">${esc(ln)}</text>`;
     });
     if(!b.na){
       const sel=b.causes.filter(c=>c.selected);
       sel.forEach((c,ci)=>{
         const label=(c.star?'★ ':'')+c.name;
-        const lines=wrapText(label,19,3);
+        const lines=wrapText(label,17,3);
         // classic fishbone: bones lean toward the tail; causes spread along bone, label right of tick
         const t=(ci+1)/(sel.length+1);
-        const px=x-95*t, py=spineY+(endY-spineY)*t;
+        const px=x-82*t, py=spineY+(endY-spineY)*t;
         s+=`<g class="svg-cause" data-svgstar="${c.id}"><title>Tap to ${c.star?'remove star from':'star'}: ${esc(c.name)}</title>`;
-        s+=`<rect x="${px}" y="${py-19}" width="205" height="38" fill="transparent"/>`;
+        s+=`<rect x="${px}" y="${py-20}" width="195" height="40" fill="transparent"/>`;
         s+=`<line x1="${px}" y1="${py}" x2="${px+28}" y2="${py}" stroke="${color}" stroke-width="1.6"/>`;
         lines.forEach((ln,li)=>{
-          const y=py+5+(li-(lines.length-1)/2)*15;
-          s+=`<text x="${px+34}" y="${y}" font-family="system-ui,sans-serif" font-size="14" fill="#17323b">${esc(ln)}</text>`;
+          const y=py+5+(li-(lines.length-1)/2)*17;
+          s+=`<text x="${px+34}" y="${y}" font-family="system-ui,sans-serif" font-size="16" fill="#17323b">${esc(ln)}</text>`;
         });
         s+='</g>';
       });
@@ -200,7 +220,7 @@ function buildSvg(d){
   // head
   s+=`<rect x="${headX}" y="${headY}" width="${headW}" height="124" rx="16" fill="#0f766e"/>`;
   wrapText(d.head,28,6).forEach((ln,li)=>{
-    s+=`<text x="${headX+headW/2}" y="${headY+34+li*17}" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(ln)}</text>`;
+    s+=`<text x="${headX+headW/2}" y="${headY+34+li*17}" font-family="system-ui,sans-serif" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(ln)}</text>`;
   });
   // Note lines sit well above the footer so the two never collide.
   let fy=height-52-(noteLines.length-1)*16;
@@ -246,13 +266,15 @@ const MAP_STEPS={
   {key:'tablet:blending',name:'Blending & granulation',output:'Granules / blend',bones:[1]},
   {key:'tablet:filling',name:'Powder flow & die filling',output:'Filled dies',bones:[2]},
   {key:'tablet:compression',name:'Compression',output:'Compressed tablets',bones:[3]},
-  {key:'tablet:coating',name:'Coating & finishing',output:'Coated / finished tablets',bones:[4]},
+  {key:'tablet:coating',name:'Coating & finishing',output:'Coated / finished tablets',bones:[4],
+   areaCauses:[{bone:4,names:['Room temperature & humidity','Operator / in-process checks','Equipment cleaning / changeover']}]},
   {key:'tablet:measurement',name:'Measurement & quality tests',output:'Quality test results',bones:[5]}]},
  capsule:{sequential:true,steps:[
   {key:'capsule:prepare',name:'Prepare fill + shells',output:'Fill + shells ready',bones:[0,1]},
   {key:'capsule:blending',name:'Blending & granulation',output:'Blend / granules',bones:[2]},
   {key:'capsule:filling',name:'Filling & plug formation',output:'Filled capsules',bones:[3]},
-  {key:'capsule:closing',name:'Closing & finishing',output:'Closed finished capsules',bones:[4]},
+  {key:'capsule:closing',name:'Closing & finishing',output:'Closed finished capsules',bones:[4],
+   areaCauses:[{bone:4,names:['Room humidity & temperature','Packaging & storage']}]},
   {key:'capsule:measurement',name:'Measurement & quality tests',output:'Quality test results',bones:[5]}]},
  sixm:{sequential:false,steps:[
   {key:'sixm:people',output:'Check people factors',bones:[0]},
@@ -324,11 +346,36 @@ function mapSteps(d){
     const active=bones.filter(x=>!x.bone.na);
     if(!active.length) return;
     let name=sd.name;
-    if(sd.alternatives && active.length===1)
-      name='Make ASD — '+active[0].bone.name.replace(/\s*\(if used\)\s*/i,'');
+    if(sd.alternatives){
+      // Narrow the label to the process actually chosen: causes tapped in
+      // only one alternative bone (or the other marked N/A) means that one.
+      const chosen=active.filter(({bone})=>bone.causes.some(c=>c.selected));
+      if(chosen.length===1)
+        name='Make ASD — '+chosen[0].bone.name.replace(/\s*\(if used\)\s*/i,'');
+      else if(active.length===1)
+        name='Make ASD — '+active[0].bone.name.replace(/\s*\(if used\)\s*/i,'');
+    }
     if(!name) name=active[0].bone.name;
+    const areaNames=new Set((sd.areaCauses||[]).flatMap(a=>a.names));
     steps.push({key:sd.key,name,output:sd.output,bones:active,
-      causes:active.flatMap(({bone})=>bone.causes.filter(c=>c.selected).map(cause=>({bone,cause})))});
+      causes:active.flatMap(({bone})=>bone.causes
+        .filter(c=>c.selected && !areaNames.has(c.name))
+        .map(cause=>({bone,cause})))});
+    // Environment/people causes act across the whole process, not at one
+    // step: collect them into an honest "areas to check" box (only when
+    // the user actually chose such a cause).
+    if(sd.areaCauses){
+      const areaCauses=[];
+      sd.areaCauses.forEach(a=>{
+        const found=byKey.get(d.templateId+':bone:'+a.bone);
+        if(found && !found.bone.na)
+          found.bone.causes.filter(c=>c.selected && a.names.includes(c.name))
+            .forEach(cause=>areaCauses.push({bone:found.bone,cause}));
+      });
+      if(areaCauses.length)
+        steps.push({key:sd.key+':areas',name:'Areas to check (act across process)',
+          output:'Check across the whole process',bones:active,causes:areaCauses,area:true});
+    }
   });
   // User-added bones are not in the template mapping: show each as its own
   // step/area at the end instead of dropping its causes.
@@ -339,19 +386,24 @@ function mapSteps(d){
       bones:[{bone,bi}],
       causes:bone.causes.filter(c=>c.selected).map(cause=>({bone,cause}))});
   });
-  return steps;
+  // Area boxes go after all process steps, never inside the sequence.
+  return [...steps.filter(st=>!st.area), ...steps.filter(st=>st.area)];
 }
 function buildMapTxt(d){
   const steps=mapSteps(d), sequential=mapIsSequential(d);
   const L=['',sequential?'## Process map (input / output, in order)'
                         :'## Areas to check (not a sequence — these areas do not happen in order)'];
+  let stepNo=0;
   steps.forEach((step,i)=>{
     const inputs=step.causes.length
       ? step.causes.map(({bone,cause})=>(cause.star?'★ ':'')+cause.name+' ('+bone.name+')').join('; ')
       : '(none chosen)';
-    if(sequential){
-      L.push((i+1)+'. Step: '+step.name+' -> Output: '+mapOutput(d,step));
-      L.push('   Inputs: '+inputs);
+    if(step.area){
+      L.push('- '+step.name+' -> Check: '+mapOutput(d,step));
+      L.push('   Possible causes acting here: '+inputs);
+    } else if(sequential){
+      L.push((++stepNo)+'. Step: '+step.name+' -> Output: '+mapOutput(d,step));
+      L.push('   Possible causes acting here: '+inputs);
     } else {
       L.push('- Area: '+step.name+' -> Check: '+mapOutput(d,step));
       L.push('   Possible causes: '+inputs);
@@ -362,7 +414,7 @@ function buildMapTxt(d){
 function buildMapSvg(d){
   const steps=mapSteps(d), sequential=mapIsSequential(d);
   const colW=258, left=100, right=115;
-  const width=Math.max(900,left+steps.length*colW+right);
+  const width=Math.max(900,left+steps.length*colW+right+(steps.some(st=>st.area)?90:0));
   const inputLines=steps.map(step=>{
     if(!step.causes.length) return ['(none chosen)'];
     return step.causes.flatMap(({cause})=>wrapText((cause.star?'★ ':'')+cause.name,24,3));
@@ -374,34 +426,37 @@ function buildMapSvg(d){
   s+=`<rect width="${width}" height="${height}" fill="#ffffff"/>`;
   s+=`<text x="28" y="34" font-family="system-ui,sans-serif" font-size="17" font-weight="700" fill="#17323b">${sequential?'Process map':'Areas to check — not a sequence'} — ${esc(d.head)}</text>`;
   s+=`<text x="28" y="58" font-family="system-ui,sans-serif" font-size="14.5" fill="#17323b">${sequential
-    ?'Read left to right. Middle box = STEP you do. Box below = INPUTS you control. Box above = OUTPUT you get and can check.'
+    ?'Read left to right. Middle box = STEP you do. Box below = possible causes acting here. Box above = OUTPUT you get and can check.'
     :'These areas do not happen in order. Middle box = AREA to check. Box below = POSSIBLE CAUSES. Box above = what to CHECK.'}</text>`;
   if(sequential){
     s+=`<rect x="14" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="46" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Start</text>`;
-    const stopX=left+steps.length*colW+8;
+    const seqCount=steps.filter(st=>!st.area).length;
+    const stopX=left+seqCount*colW+8;
     s+=`<rect x="${stopX}" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="${stopX+32}" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Stop</text>`;
   }
   steps.forEach((step,i)=>{
-    const x=left+i*colW, color=BONE_COLORS[step.bones[0].bi%BONE_COLORS.length];
+    const x=left+i*colW+(step.area?90:0), color=BONE_COLORS[step.bones[0].bi%BONE_COLORS.length];
     const cx=x+colW/2-10;
-    if(sequential){
+    if(sequential && !step.area){
       const prevX=i===0?78:left+(i-1)*colW+colW-28;
       s+=`<line x1="${prevX}" y1="${stepY+19}" x2="${x+2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${x+2},${stepY+13} ${x+2},${stepY+25} ${x+12},${stepY+19}" fill="#17323b"/>`;
-      if(i===steps.length-1){
-        const stopX=left+steps.length*colW+8;
+      const seqSteps=steps.filter(st=>!st.area);
+      if(step===seqSteps[seqSteps.length-1]){
+        const stopX=left+seqSteps.length*colW+8;
+        // Stop sits after the last process step; area boxes follow it.
         s+=`<line x1="${x+colW-28}" y1="${stepY+19}" x2="${stopX-2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${stopX-2},${stepY+13} ${stopX-2},${stepY+25} ${stopX+8},${stepY+19}" fill="#17323b"/>`;
       }
     }
     // output / check box above
     s+=`<rect x="${x+18}" y="${outY+14}" width="${colW-56}" height="52" rx="8" fill="#e0f2f1" stroke="${color}"/>`;
-    s+=`<text x="${x+28}" y="${outY+30}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential?'OUTPUT':'CHECK'}</text>`;
+    s+=`<text x="${x+28}" y="${outY+30}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential&&!step.area?'OUTPUT':'CHECK'}</text>`;
     wrapText(mapOutput(d,step),22,2).forEach((ln,li)=>{
       s+=`<text x="${cx}" y="${outY+48+li*15}" font-family="system-ui,sans-serif" font-size="14" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
     });
     s+=`<line x1="${cx}" y1="${stepY}" x2="${cx}" y2="${outY+66}" stroke="${color}" stroke-width="1.6"/>`;
     // step / area box
     s+=`<rect x="${x+18}" y="${stepY}" width="${colW-56}" height="72" rx="8" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
-    s+=`<text x="${x+28}" y="${stepY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential?'STEP '+(i+1):'AREA'}</text>`;
+    s+=`<text x="${x+28}" y="${stepY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${step.area?'AREA TO CHECK':(sequential?'STEP '+(steps.filter((st,j)=>!st.area&&j<=i).length):'AREA')}</text>`;
     const nameLines=wrapText(step.name,22,3);
     nameLines.forEach((ln,li)=>{
       const y=stepY+(nameLines.length>2?36:44)+li*14-(nameLines.length>2?0:(nameLines.length-1)*7);
@@ -410,7 +465,7 @@ function buildMapSvg(d){
     // inputs / possible causes box below
     const inH=28+inputLines[i].length*18;
     s+=`<rect x="${x+18}" y="${inY}" width="${colW-56}" height="${inH}" rx="8" fill="#f4f8f9" stroke="${color}"/>`;
-    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential?'INPUTS — you control':'POSSIBLE CAUSES'}</text>`;
+    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">Possible causes acting here</text>`;
     inputLines[i].forEach((ln,li)=>{
       s+=`<text x="${x+28}" y="${inY+38+li*18}" font-family="system-ui,sans-serif" font-size="13.5" fill="#17323b">${esc(ln)}</text>`;
     });
@@ -469,7 +524,11 @@ function safeFilename(d){
 }
 
 /* ---------- optional AI check via copy-paste (no key, no server) ---------- */
-function buildAiPrompt(d){
+function buildAiPrompt(d, excludeNotes){
+  if(excludeNotes){
+    d=clone(d);
+    d.bones.forEach(b=>b.causes.forEach(c=>{ c.evidence=''; }));
+  }
   return [
 'You are a pharmaceutical formulation scientist and a patient teacher.',
 'Below is my fishbone (cause-and-effect) diagram. Assess it. Do not just repeat it back.',
@@ -479,11 +538,12 @@ function buildAiPrompt(d){
 '- A fishbone lists POSSIBLE causes. You cannot know from this text whether a cause really matters in my lab. Never give a final verdict "matters / does not matter". Give reasoning, uncertainty, and how I could check.',
 '- Do not invent references, DOIs, or numbers. If unsure, say so.',
 '- No DoE / experiment design. Fishbone thinking only.',
+'- Ask me questions instead of assuming facts about my drug, lab or equipment.',
 '',
 'Please answer in these sections:',
 '1. Head check: is my goal/problem clear, or does it hide a solution?',
 '2. My selected causes: for each bone, which choices look sensible, which look weak or duplicated, and why?',
-'3. Missing causes: what important possible causes did I miss? For each: bone, why it might matter, how sure you are (low/medium/high), and one simple way to check it.',
+'3. Missing causes: what important possible causes did I miss? Maximum 5. For each: bone, why it might matter, how sure you are (low/medium/high), and one simple way to check it.',
 '4. Check first: do my starred (\u2605) causes look like a sensible shortlist? What would you star instead, and why?',
 '5. One question you need from me before judging further.',
 '',
@@ -529,6 +589,31 @@ function downloadPng(d, onError, svgOverride, suffix){
 
 /* ---------- library (localStorage, explicit Save only) ---------- */
 let libraryError='', corruptLibraryRaw=null, confirmFreshLibrary=false;
+function isValidLibraryEntry(d){
+  return !!d && typeof d==='object' && !Array.isArray(d)
+    && typeof d.head==='string' && Array.isArray(d.bones)
+    && d.bones.every(b=>!!b && typeof b==='object' && typeof b.name==='string' && Array.isArray(b.causes)
+      && b.causes.every(c=>!!c && typeof c==='object' && typeof c.name==='string'));
+}
+function normalizeLibraryEntry(d){
+  if(typeof d.title!=='string') d.title=d.head;
+  if(typeof d.note!=='string') d.note='';
+  if(typeof d.formulation!=='string') d.formulation='';
+  if(d.mode!=='problem') d.mode='goal';
+  if(typeof d.templateId!=='string') d.templateId='anp';
+  d.bones.forEach(b=>{
+    b.na=!!b.na;
+    b.causes.forEach(c=>{
+      if(!Array.isArray(c.sub)) c.sub=[];
+      c.sub=c.sub.filter(x=>typeof x==='string');
+      if(typeof c.why!=='string') c.why='';
+      if(typeof c.evidence!=='string') c.evidence='';
+      if(typeof c.status!=='string') c.status='';
+      c.selected=!!c.selected; c.star=!!c.star;
+    });
+  });
+  return d;
+}
 function loadLibrary(){
   let raw=null;
   try{ raw=localStorage.getItem(LS_KEY); }catch(e){
@@ -539,8 +624,19 @@ function loadLibrary(){
   try{
     const arr=JSON.parse(raw);
     if(!Array.isArray(arr)) throw new Error('not a list');
+    const valid=arr.filter(isValidLibraryEntry).map(normalizeLibraryEntry);
+    if(valid.length!==arr.length){
+      // Some entries are damaged (e.g. [null], [{}]): quarantine them.
+      // Show the good fishbones, keep the raw data, block writes so the
+      // damaged entries are never silently overwritten. Never blank page.
+      corruptLibraryRaw=raw;
+      libraryError='Some saved fishbones in this browser look damaged and cannot be opened. '+
+        'The good ones below still open. Nothing has been deleted. '+
+        'Download a copy of the damaged data first, then choose whether to start fresh.';
+      return valid;
+    }
     libraryError=''; corruptLibraryRaw=null;
-    return arr;
+    return valid;
   }catch(e){
     // Damaged saved data: keep the raw text, warn, and block every write
     // until the user downloads a copy and explicitly chooses to start fresh.
@@ -629,7 +725,8 @@ function renderHome(){
   then download the picture and list. It does not prove causes and does not design experiments (no DoE).
   Nothing is saved automatically — a fishbone is kept only if you tap Save, and it stays in your browser.</p>
   <div class="row"><button class="btn ghost" id="seeExample" type="button">See an ANP example first</button>
-  <button class="btn plain" id="seeLearn" type="button">How fishbones work (2 minutes)</button></div>
+  <button class="btn plain" id="seeLearn" type="button">How fishbones work (2 minutes)</button>
+  <button class="btn plain" id="savedLink" type="button">Saved fishbones (${loadLibrary().length}) ↓</button></div>
   ${stepPills()}`;
   if(wizard.error) h+=`<div class="warn" role="alert">${esc(wizard.error)}</div>`;
 
@@ -669,7 +766,11 @@ function renderHome(){
     <textarea id="headInput" rows="2" maxlength="500" placeholder="${esc(ideas[0]||'Write your result or problem in one sentence')}">${esc(wizard.head)}</textarea>`;
     if(solutionWarning(wizard.head))
       h+=`<div class="warn">This may contain a solution or cause. The head works better as the result/problem only — causes go on the bones. You can keep your words.</div>`;
-    if(proposal){
+    if(proposal && proposal.uncovered){
+      h+=`<div class="panel"><strong>Note:</strong> “${esc(proposal.uncovered)}” is not one of the ready-made systems here.
+      You can still use <strong>Classic 6M</strong> or <strong>Blank</strong> (step 1) and rename the bones to fit your work.
+      Your words stay as the head either way.</div>`;
+    } else if(proposal){
       const parts=[];
       if(proposal.templateId) parts.push('making: <strong>'+esc(templateById(proposal.templateId).name)+'</strong>');
       if(proposal.mode) parts.push('situation: <strong>'+(proposal.mode==='goal'?'I have a goal':'Something went wrong')+'</strong>');
@@ -721,7 +822,7 @@ function renderHome(){
         <div class="grow"><strong>${esc(cu.name)}</strong> <span class="note">(your cause)</span></div>
         <button type="button" class="linkbtn" data-delcustom="${cu.id}">Remove</button></div>`;
       });
-      h+=`<div class="addrow"><input type="text" maxlength="200" placeholder="Add your own possible cause…" data-custominput="${bi}" aria-label="Add your own possible cause to ${esc(b.name)}">
+      h+=`<div class="addrow"><input type="text" maxlength="200" placeholder="Add your own possible cause…" value="${esc(wizard.customDrafts[bi]||'')}" data-custominput="${bi}" aria-label="Add your own possible cause to ${esc(b.name)}">
       <button type="button" class="btn ghost" data-addcustom="${bi}">Add</button></div></section>`;
     });
     h+=`<p class="note">Next you can star a few to check first (optional — 3 is a good start, any number is allowed).
@@ -731,12 +832,16 @@ function renderHome(){
   }
 
   h+=renderLibrary();
+  h+=`<div class="savebar wizardbar"><span>Step ${wizard.step} of 4${wizard.step===4?' · '+chosenCount()+' cause(s) chosen':''}</span>
+  <span class="row" style="margin:0">${wizard.step>1?'<button class="btn plain" id="wizBack" type="button">Back</button>':''}
+  ${wizard.step<4?'<button class="btn" id="wizNext" type="button">Next</button>'
+                 :'<button class="btn" id="wizBuild" type="button">See my fishbone</button>'}</span></div>`;
   app.innerHTML=h;
   bindHome();
 }
 function renderLibrary(){
   const lib=loadLibrary().slice().sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
-  let h=`<h2>Your fishbones</h2><p class="note">Only fishbones you saved appear here. Making a new one adds nothing.
+  let h=`<h2 id="librarySection">Your fishbones</h2><p class="note">Only fishbones you saved appear here. Making a new one adds nothing.
   Saved fishbones stay in this browser on this device. Duplicate opens an unsaved copy — it is kept only if you tap Save.</p>`;
   if(libraryError){
     h+=`<div class="warn" role="alert"><strong>Saved fishbones look damaged.</strong>
@@ -748,7 +853,7 @@ function renderLibrary(){
            <button type="button" class="btn plain" id="keepCorrupt">Keep it for now</button>`
         : `<button type="button" class="btn plain" id="askFresh">Start fresh…</button>`}
     </div></div>`;
-    return h;
+    if(!lib.length) return h;
   }
   if(deleteQueue.length||deletingId) h+='<p class="note" role="status">Deleting…</p>';
   if(!lib.length) return h+'<div class="panel">None saved yet. When you tap Save on a fishbone, it will appear here.</div>';
@@ -772,6 +877,11 @@ function renderLibrary(){
   return h;
 }
 function bindHome(){
+  const sl=$('#savedLink');
+  if(sl) sl.onclick=()=>{ const el=$('#librarySection'); if(el) el.scrollIntoView({behavior:'smooth'}); };
+  const wb=$('#wizBack'); if(wb) wb.onclick=()=>{ const b=$('#backBtn'); if(b) b.click(); };
+  const wn=$('#wizNext'); if(wn) wn.onclick=()=>{ const b=$('#nextBtn'); if(b) b.click(); };
+  const wbd=$('#wizBuild'); if(wbd) wbd.onclick=()=>{ const b=$('#buildBtn'); if(b) b.click(); };
   $('#seeExample').onclick=()=>{ view='example'; render(); };
   $('#seeLearn').onclick=()=>{ view='learn'; render(); };
   app.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
@@ -835,11 +945,16 @@ function bindHome(){
     wizard.moreOpen.has(bi)?wizard.moreOpen.delete(bi):wizard.moreOpen.add(bi);
     render();
   });
-  app.querySelectorAll('[data-addcustom]').forEach(b=>b.onclick=()=>{
-    const bi=+b.dataset.addcustom;
+  const addCustom=bi=>{
     const input=app.querySelector(`[data-custominput="${bi}"]`);
-    const name=input.value.trim(); if(!name) return;
-    wizard.custom.push({id:uid(),boneIdx:bi,name}); wizard.error=''; render();
+    const name=(input?input.value:'').trim(); if(!name) return;
+    wizard.custom.push({id:uid(),boneIdx:bi,name});
+    delete wizard.customDrafts[bi]; wizard.error=''; render();
+  };
+  app.querySelectorAll('[data-addcustom]').forEach(b=>b.onclick=()=>addCustom(+b.dataset.addcustom));
+  app.querySelectorAll('[data-custominput]').forEach(input=>{
+    input.oninput=()=>{ wizard.customDrafts[+input.dataset.custominput]=input.value; };
+    input.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); addCustom(+input.dataset.custominput); } };
   });
   app.querySelectorAll('[data-delcustom]').forEach(b=>b.onclick=()=>{
     wizard.custom=wizard.custom.filter(c=>c.id!==b.dataset.delcustom); render();
@@ -902,14 +1017,17 @@ function showModal(html, bind, wide){
 }
 function closeModal(){ $('#modalRoot').innerHTML=''; }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
-window.addEventListener('beforeunload',e=>{ if(view==='result'&&isDirty()){ e.preventDefault(); e.returnValue=''; } });
+window.addEventListener('beforeunload',e=>{
+  const wizardDirty=view==='home'&&wizard.step>=3&&(wizard.head.trim()||chosenCount()>0);
+  if((view==='result'&&isDirty())||wizardDirty){ e.preventDefault(); e.returnValue=''; }
+});
 
 function renderResult(){
   const d=diagram, sel=selectedCauses(d), stars=starredCauses(d), dirty=isDirty();
   const status=!d.id?'Unsaved — not in Your fishbones yet':(dirty?'Unsaved changes':'Saved ✓');
   let h=`<div class="row" style="justify-content:space-between">
     <button class="btn plain" id="allBtn" type="button">← All fishbones</button>
-    <span class="meta" role="status">${status}</span></div>
+    <span class="meta" role="status" id="topStatus">${status}</span></div>
   <label for="titleInput">Title (for your saved list)</label>
   <input type="text" id="titleInput" class="titleinput" maxlength="200" value="${esc(d.title)}">
   <p class="meta">${esc(d.formulation)} · ${d.mode==='goal'?'I have a goal':'Something went wrong'} · ${sel.length} causes chosen</p>
@@ -921,12 +1039,13 @@ function renderResult(){
   <p class="note">${d.id?(dirty?'You have unsaved changes. Leaving without Save loses them.':'Saved in this browser.')
                          :'Not saved yet. Leaving without Save loses this fishbone.'}
   This tool thinks about possible causes only — it does not design experiments (no DoE).</p>
-  ${saveError?`<div class="warn" role="alert">${esc(saveError)}</div>`:''}
   <button class="btn ghost" id="newBtn" type="button">+ Start a new fishbone</button></div>
 
+  <div class="row" style="margin:6px 0"><button class="btn" id="enlargeTop" type="button">⛶ Enlarge picture</button>
+  <span class="note">Picture text is small on this screen — enlarge it, or download the PNG: the downloaded picture is full size and readable.</span></div>
   <div class="picwrap" id="picWrap">${buildSvg(d)}</div>
   ${sel.length>18?'<div class="warn">This picture is dense because many causes are chosen. You can untap some in Edit below — untapped ideas stay in “More ideas”, nothing is deleted.</div>':''}
-  <p class="note">Interactive picture: tap a cause in the picture to star / unstar it (★ = check first). On a phone the picture is small — scroll sideways, enlarge it, or download it.</p>
+  <p class="note">Interactive picture: tap a cause in the picture to star / unstar it (★ = check first). On a phone, enlarge it or download the PNG — the downloaded picture is full size and readable.</p>
   ${pngError?`<div class="warn" role="alert">${esc(pngError)}</div>`:''}
   <div class="row">
     <button class="btn" id="dlPng" type="button">Download picture (PNG)</button>
@@ -946,7 +1065,8 @@ function renderResult(){
 
 
   <section class="panel"><h2 style="margin-top:0">Ask AI to check this (optional)</h2>
-  <p>This tool has no built-in AI, no key and no account. A button copies a ready prompt with your whole fishbone and opens ChatGPT or Gemini — you paste it there yourself, so only what you paste goes to that AI service, and you see exactly what you send. AI can be wrong: treat its answer as ideas to verify, not proof.</p>
+  <p>This tool has no built-in AI, no key and no account. A button copies a ready prompt with your whole fishbone and opens ChatGPT or Gemini — you paste it there yourself, so only what you paste goes to that AI service. <strong>Don't include confidential data or unpublished results</strong> — check the pasted text before sending. AI can be wrong: treat its answer as ideas to verify, not proof.</p>
+  <label style="font-weight:400"><input type="checkbox" id="aiExcludeNotes"> Exclude my “What happened” notes from the prompt</label>
   <div class="row">
     <button type="button" class="btn plain" data-aicheck="https://chatgpt.com/">Copy prompt + open ChatGPT</button>
     <button type="button" class="btn plain" data-aicheck="https://gemini.google.com/app">Copy prompt + open Gemini</button>
@@ -956,9 +1076,9 @@ function renderResult(){
 
 
   <section class="panel"><button class="btn plain" id="mapToggle" type="button" aria-expanded="${showMap}">
-    ${showMap?'Hide process map':'Process map — input / output (optional)'}</button>
+    ${showMap?'Hide process map':'Process map — steps, causes, outputs (optional)'}</button>
   <p class="note">${mapIsSequential(d)
-    ?'Read left to right: middle box is the step you do, box below is inputs you control, box above is output you get and can check. Material bones are grouped into preparation steps; alternative processes are one step labelled OR. It uses your fishbone — nothing extra to fill.'
+    ?'Read left to right: middle box is the step you do, box below is possible causes acting here, box above is output you get and can check. Material bones are grouped into preparation steps; alternative processes are one step labelled OR. It uses your fishbone — nothing extra to fill.'
     :'These areas do not happen in order, so there is no Start/Stop sequence. Middle box is an area to check, box below is possible causes, box above is what to check. It uses your fishbone — nothing extra to fill.'}</p>
   ${showMap?`<div class="picwrap">${buildMapSvg(d)}</div>
   <div class="row">
@@ -985,7 +1105,9 @@ function renderResult(){
     <div class="row"><button class="btn ghost" id="copyList" type="button">${copied?'Copied ✓':'Copy list'}</button></div>`:''}
   </section>
 
-  <div class="savebar"><span>${status}${dirty?' — leaving without Save loses this fishbone.':''}</span>
+  <div class="savebar"><span id="saveStatus">${saveError
+    ? `<span class="saveerror" role="alert">⚠ ${esc(saveError)}</span>`
+    : status+(dirty?' — leaving without Save loses this fishbone.':'')}</span>
   <button class="btn" id="saveBtn" type="button" ${d.id&&!dirty?'disabled':''}>${d.id?(dirty?'Save changes':'Saved ✓'):'Save this fishbone'}</button></div>`;
   app.innerHTML=h;
   bindResult();
@@ -1068,21 +1190,34 @@ function renderEdit(d){
   return h;
 }
 function findCause(id){ for(const b of diagram.bones){ const c=b.causes.find(x=>x.id===id); if(c) return {bone:b,cause:c}; } return null; }
+function refreshSaveStatus(){
+  // Update status text in place — never re-render on text-input blur, or the
+  // re-render lands between mousedown/mouseup and swallows the Save click.
+  const d=diagram; if(!d) return;
+  const dirty=isDirty();
+  const status=!d.id?'Unsaved — not in Your fishbones yet':(dirty?'Unsaved changes':'Saved ✓');
+  const top=$('#topStatus'); if(top) top.textContent=status;
+  const bar=$('#saveStatus');
+  if(bar && !saveError) bar.textContent=status+(dirty?' — leaving without Save loses this fishbone.':'');
+  const btn=$('#saveBtn');
+  if(btn){ btn.disabled=!!(d.id&&!dirty); btn.textContent=d.id?(dirty?'Save changes':'Saved ✓'):'Save this fishbone'; }
+}
 function bindResult(){
   const d=diagram;
   $('#allBtn').onclick=()=>guardLeave(()=>{ diagram=null; view='home'; render(); });
   $('#newBtn').onclick=()=>guardLeave(()=>{ diagram=null; wizard=freshWizard(); view='home'; render(); });
-  $('#titleInput').oninput=e=>{ d.title=e.target.value; d.titleManual=true; };
-  $('#titleInput').onchange=()=>renderResult();
+  $('#titleInput').oninput=e=>{ d.title=e.target.value; d.titleManual=true; refreshSaveStatus(); };
   $('#dlPng').onclick=()=>{ pngError=''; downloadPng(d,()=>{ pngError='The PNG picture could not be made in this browser. Try “Picture for editing (SVG)” instead.'; renderResult(); }); };
   $('#dlSvg').onclick=()=>downloadSvg(d);
   $('#dlTxt').onclick=()=>downloadTxt(d);
-  $('#enlarge').onclick=()=>{
+  const openEnlarge=()=>{
     showModal(`<h2>${esc(d.head)}</h2><div class="picwrap">${buildSvg(d)}</div>
       <p class="note">Scroll sideways to see the whole picture.</p>
       <div class="row"><button class="btn" id="mClose" type="button">Close</button></div>`,
       ()=>{ $('#mClose').onclick=closeModal; $('#mClose').focus(); }, true);
   };
+  $('#enlarge').onclick=openEnlarge;
+  const et=$('#enlargeTop'); if(et) et.onclick=openEnlarge;
   app.querySelectorAll('[data-svgstar]').forEach(b=>b.onclick=()=>{
     const f=findCause(b.dataset.svgstar); if(f) f.cause.star=!f.cause.star; renderResult();
   });
@@ -1090,15 +1225,21 @@ function bindResult(){
     const f=findCause(b.dataset.star); if(f) f.cause.star=!f.cause.star; renderResult();
   });
 
+  const aiPrompt=()=>buildAiPrompt(d, !!($('#aiExcludeNotes')&&$('#aiExcludeNotes').checked));
   app.querySelectorAll('[data-aicheck]').forEach(b=>b.onclick=()=>{
-    const ok=copyTextSync(buildAiPrompt(d));
+    const ok=copyTextSync(aiPrompt());
     const note=$('#aiCopyNote');
-    if(note) note.textContent=ok?'Prompt copied \u2713 Now paste it in the AI tab that opens.':'Copy failed in this browser \u2014 use \u201cCopy prompt only\u201d or Download list instead.';
+    if(!ok){
+      // Do not open an empty AI tab when nothing was copied.
+      if(note) note.textContent='Copy failed in this browser, so no AI tab was opened. Use “Copy prompt only” or Download list instead.';
+      return;
+    }
+    if(note) note.textContent='Prompt copied ✓ Now paste it in the AI tab that opens — check it before sending.';
     window.open(b.dataset.aicheck,'_blank','noopener');
   });
   const cap=$('#copyAiPrompt');
   if(cap) cap.onclick=()=>{
-    const ok=copyTextSync(buildAiPrompt(d));
+    const ok=copyTextSync(aiPrompt());
     const note=$('#aiCopyNote');
     if(note) note.textContent=ok?'Prompt copied \u2713 Paste it into ChatGPT, Gemini, or any AI you use.':'Copy failed in this browser \u2014 use Download list instead.';
   };
@@ -1109,8 +1250,8 @@ function bindResult(){
   const dms=$('#dlMapSvg');
   if(dms) dms.onclick=()=>downloadBlob(new Blob([buildMapSvg(d)],{type:'image/svg+xml'}),safeFilename(d)+'-process-map.svg');
   app.querySelectorAll('[data-mapout]').forEach(i=>{ i.oninput=()=>{
-    setMapOutput(d,i.dataset.mapout,i.value);
-  }; i.onchange=()=>renderResult(); });
+    setMapOutput(d,i.dataset.mapout,i.value); refreshSaveStatus();
+  }; });
   $('#laterToggle').onclick=()=>{ showLater=!showLater; renderResult(); };
   $('#editToggle').onclick=()=>{ showEdit=!showEdit; renderResult(); };
   $('#listToggle').onclick=()=>{ showList=!showList; renderResult(); };
@@ -1119,7 +1260,7 @@ function bindResult(){
     if(f) f.cause.status=f.cause.status===v?'':v; renderResult();
   });
   app.querySelectorAll('[data-evidence]').forEach(t=>t.oninput=()=>{
-    const f=findCause(t.dataset.evidence); if(f) f.cause.evidence=t.value;
+    const f=findCause(t.dataset.evidence); if(f) f.cause.evidence=t.value; refreshSaveStatus();
   });
   const copyBtn=$('#copyList');
   if(copyBtn) copyBtn.onclick=async()=>{
@@ -1130,12 +1271,10 @@ function bindResult(){
   };
   // edit bindings
   const eh=$('#editHead');
-  if(eh){ eh.oninput=()=>{ d.head=eh.value; if(!d.titleManual) d.title=eh.value.slice(0,200); };
-          eh.onchange=()=>renderResult(); }
-  const en=$('#editNote'); if(en) en.oninput=()=>{ d.note=en.value; };
+  if(eh){ eh.oninput=()=>{ d.head=eh.value; if(!d.titleManual) d.title=eh.value.slice(0,200); refreshSaveStatus(); }; }
+  const en=$('#editNote'); if(en) en.oninput=()=>{ d.note=en.value; refreshSaveStatus(); };
   app.querySelectorAll('[data-editmode]').forEach(b=>b.onclick=()=>{ d.mode=b.dataset.editmode; renderResult(); });
-  app.querySelectorAll('[data-bonename]').forEach(i=>{ i.oninput=()=>{ d.bones[+i.dataset.bonename].name=i.value; };
-    i.onchange=()=>renderResult(); });
+  app.querySelectorAll('[data-bonename]').forEach(i=>{ i.oninput=()=>{ d.bones[+i.dataset.bonename].name=i.value; refreshSaveStatus(); }; });
   app.querySelectorAll('[data-bonena]').forEach(i=>i.onchange=()=>{ d.bones[+i.dataset.bonena].na=i.checked; renderResult(); });
   app.querySelectorAll('[data-askremovebone]').forEach(b=>b.onclick=()=>{ confirmRemoveBone=+b.dataset.askremovebone; renderResult(); });
   app.querySelectorAll('[data-keepbone]').forEach(b=>b.onclick=()=>{ confirmRemoveBone=-1; renderResult(); });
@@ -1146,13 +1285,13 @@ function bindResult(){
   app.querySelectorAll('[data-addcause]').forEach(b=>b.onclick=()=>{
     const f=findCause(b.dataset.addcause); if(f) f.cause.selected=true; renderResult(); });
   app.querySelectorAll('[data-causename]').forEach(i=>{ i.oninput=()=>{
-    const f=findCause(i.dataset.causename); if(f) f.cause.name=i.value; }; i.onchange=()=>renderResult(); });
+    const f=findCause(i.dataset.causename); if(f) f.cause.name=i.value; refreshSaveStatus(); }; });
   app.querySelectorAll('[data-editwhy]').forEach(b=>b.onclick=()=>{
     const id=b.dataset.editwhy; editWhyOpen.has(id)?editWhyOpen.delete(id):editWhyOpen.add(id); renderResult(); });
   app.querySelectorAll('[data-causewhy]').forEach(t=>t.oninput=()=>{
-    const f=findCause(t.dataset.causewhy); if(f) f.cause.why=t.value; });
+    const f=findCause(t.dataset.causewhy); if(f) f.cause.why=t.value; refreshSaveStatus(); });
   app.querySelectorAll('[data-sub]').forEach(i=>i.oninput=()=>{
-    const [id,si]=i.dataset.sub.split(':'); const f=findCause(id); if(f) f.cause.sub[+si]=i.value; });
+    const [id,si]=i.dataset.sub.split(':'); const f=findCause(id); if(f) f.cause.sub[+si]=i.value; refreshSaveStatus(); });
   app.querySelectorAll('[data-delsub]').forEach(b=>b.onclick=()=>{
     const [id,si]=b.dataset.delsub.split(':'); const f=findCause(id);
     if(f) f.cause.sub.splice(+si,1); renderResult(); });
@@ -1167,12 +1306,16 @@ function bindResult(){
     confirmDeleteCause=''; renderResult(); });
   app.querySelectorAll('[data-editmore]').forEach(b=>b.onclick=()=>{
     const bi=+b.dataset.editmore; editMoreOpen.has(bi)?editMoreOpen.delete(bi):editMoreOpen.add(bi); renderResult(); });
-  app.querySelectorAll('[data-editaddcustom]').forEach(b=>b.onclick=()=>{
-    const bi=+b.dataset.editaddcustom;
+  const editAddCustom=bi=>{
     const input=app.querySelector(`[data-editcustom="${bi}"]`);
-    if(input.value.trim()&&d.bones[bi].causes.length<40)
+    if(input&&input.value.trim()&&d.bones[bi].causes.length<40)
       d.bones[bi].causes.push({id:uid(),name:input.value.trim(),why:'',sub:[],selected:true,star:false,status:'',evidence:'',custom:true});
-    renderResult(); });
+    renderResult();
+  };
+  app.querySelectorAll('[data-editaddcustom]').forEach(b=>b.onclick=()=>editAddCustom(+b.dataset.editaddcustom));
+  app.querySelectorAll('[data-editcustom]').forEach(input=>{
+    input.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); editAddCustom(+input.dataset.editcustom); } };
+  });
   const addBone=$('#addBone');
   if(addBone) addBone.onclick=()=>{ if(d.bones.length<16)
     d.bones.push({key:'custom:'+uid(),name:'New bone',prompt:'Rename this bone to a group of possible causes.',na:false,causes:[]});
@@ -1196,14 +1339,14 @@ function renderExample(){
   <div class="picwrap">${buildSvg(d)}</div>
   <div class="panel amber"><strong>★ Check first:</strong> ${stars.map(x=>esc(x.cause.name)).join(' · ')}
   <p class="note">Stars mean “look here first”, not “proven”.</p></div>
-  <section class="panel"><h2>Same example as process map (input / output)</h2>
-  <p class="note">Read left to right: middle box is the step you do, box below is inputs you control, box above is output you get and can check.</p>
+  <section class="panel"><h2>Same example as process map</h2>
+  <p class="note">Read left to right: middle box is the step you do, box below is possible causes acting here, box above is output you get and can check.</p>
   <div class="picwrap">${buildMapSvg(d)}</div></section>
   <div class="row"><button class="btn" id="useExample" type="button">Use this example as my starting point</button></div>
-  <p class="note">This creates an editable copy. Nothing is saved unless you tap Save.</p>`;
+  <p class="note">This creates an editable copy with the example's note and evidence cleared — your fishbone starts with your own facts. Nothing is saved unless you tap Save.</p>`;
   $('#backHome').onclick=()=>{ view='home'; render(); };
   app.querySelectorAll('[data-exmode]').forEach(b=>b.onclick=()=>{ exampleMode=b.dataset.exmode; renderExample(); });
-  $('#useExample').onclick=()=>{ diagram=buildExample(exampleMode); savedSnapshot='__unsaved__'; view='result'; render(); };
+  $('#useExample').onclick=()=>{ diagram=exampleCopy(exampleMode); savedSnapshot='__unsaved__'; view='result'; render(); };
 }
 function renderLearn(){
   app.innerHTML=`<div class="row"><button class="btn plain" id="backHome" type="button">← Back to start</button></div>

@@ -91,7 +91,7 @@ More than 5 stars gets a gentle reminder, never a block.
 
 On the result screen, **Process map — input / output (optional)** shows the
 same chosen causes in step order: middle box is the step you do, the box
-below is inputs you control, and the box above is the output you get and can
+below is possible causes acting here, and the box above is the output you get and can
 check. It uses your fishbone — there is nothing extra to fill. Step outputs
 are prefilled and editable, the map can be downloaded as PNG/SVG, and it is
 included in the downloaded list and in the AI-check prompt.
@@ -109,7 +109,7 @@ no Start/Stop arrows.
 prompt containing your whole fishbone (including the process map) and opens
 ChatGPT or Gemini. You paste it there yourself. There is no API key, no
 account in this tool, and no built-in AI: this tool sends nothing anywhere,
-and only what you paste goes to the AI service you choose, under that
+and only what you paste — do not include confidential data or unpublished results; check the pasted text before sending goes to the AI service you choose, under that
 service's terms — so do not paste anything you would not share with it.
 
 The prompt asks the AI to assess your head, selected causes, missing causes

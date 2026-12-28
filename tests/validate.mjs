@@ -23,7 +23,7 @@ vm.createContext(sandbox);
 vm.runInContext(readFileSync(root+'data.js','utf8'), sandbox);
 const appSrc = readFileSync(root+'app.js','utf8') +
   '\n;globalThis.__t={buildSvg,buildTxt,buildExample,keywordProposal,solutionWarning,saveDiagram,loadLibrary,duplicateDiagram,queueDelete,starredCauses,selectedCauses,' +
-  'buildMapSvg,buildMapTxt,mapSteps,mapOutput,setMapOutput,mapIsSequential,buildAiPrompt,startFreshLibrary,' +
+  'buildMapSvg,buildMapTxt,mapSteps,mapOutput,setMapOutput,mapIsSequential,buildAiPrompt,startFreshLibrary,exampleCopy,isValidLibraryEntry,' +
   'getLibraryError:()=>libraryError,getView:()=>view,' +
   'setDiagram:d=>{diagram=d;},getDiagram:()=>diagram,setWizard:w=>{wizard=w;},freshWizard,templateById};';
 vm.runInContext(appSrc, sandbox);
@@ -51,7 +51,7 @@ for (const tpl of T){
 const all = JSON.stringify(T);
 for (const s of ['Solid-state check (PXRD/DSC)','none detected by that method',
   'Shelf life needs formal long-term stability testing',
-  'Above the CMC, micelles may dissolve drug','more polymer often means',
+  'micelles may dissolve drug','more polymer often means',
   'Tg′ / collapse temperature (freeze-drying)',
   'degradation can happen without mass loss; confirm with impurity assay (HPLC)',
   '(spray drying only)','Amorphous–amorphous phase separation check',
@@ -125,7 +125,7 @@ for (const tpl of T){
   assert.ok(steps.length>=1, tpl.id+' map has steps/areas');
   const svg = t.buildMapSvg(d), txt = t.buildMapTxt(d);
   assert.ok(svg.includes('<svg'), tpl.id+' map svg');
-  assert.ok(txt.includes('Possible causes') || txt.includes('Inputs:'), tpl.id+' map txt inputs');
+  assert.ok(txt.includes('Possible causes acting here') || txt.includes('Possible causes:'), tpl.id+' map txt causes label');
   if (tpl.id==='sixm' || tpl.id==='blank'){
     assert.equal(t.mapIsSequential(d), false, tpl.id+' map is not sequential');
     assert.ok(svg.includes('not a sequence'), tpl.id+' map labelled not a sequence');
@@ -210,11 +210,11 @@ for (const tpl of T){
 {
   const svg = t.buildSvg(t.buildExample('goal'));
   const headX = +svg.match(/<rect x="(\d+)" y="\d+" width="260" height="124"/)[1];
-  const labelXs = [...svg.matchAll(/<text x="(\d+(?:\.\d+)?)" y="[^"]+" font-family="system-ui,sans-serif" font-size="14" fill="#17323b">/g)]
+  const labelXs = [...svg.matchAll(/<text x="(\d+(?:\.\d+)?)" y="[^"]+" font-family="system-ui,sans-serif" font-size="16" fill="#17323b">/g)]
     .map(m=>+m[1]);
   assert.ok(labelXs.length>0, 'cause labels found');
-  // widest label is 19 chars at 14px (~8px/char upper bound)
-  assert.ok(Math.max(...labelXs)+19*8 < headX,
+  // widest label is 17 chars at 16px (~9px/char upper bound)
+  assert.ok(Math.max(...labelXs)+17*9 < headX,
     'last-bone labels clear the head box (max label x '+Math.max(...labelXs)+', head x '+headX+')');
   const footerY = +svg.match(/<text x="28" y="(\d+)"[^>]*>Possible causes, not proven/)[1];
   const noteYs = [...svg.matchAll(/<text x="24" y="(\d+)"[^>]*>(?:Note: |[^<]*)<\/text>/g)].map(m=>+m[1]);
@@ -242,5 +242,116 @@ for (const tpl of T){
   assert.equal(t.getLibraryError(), '', 'library error cleared after start fresh');
 }
 
+
+// ---- Claude-audit batch: M3 bad entries, M4/M5 map, S1, S6, S7, S9 ----
+{
+  // M3: malformed entries never blank the app; good entries still open
+  for (const bad of ['[null]','[{}]','[{"id":"x","title":"t"}]','[{"head":"h","bones":"no"}]']){
+    store.set('fishbone-formulation:v1', bad);
+    assert.equal(t.loadLibrary().length, 0, 'M3 bad entry quarantined: '+bad);
+    assert.ok(t.getLibraryError().includes('damaged'), 'M3 bad entry warns: '+bad);
+    assert.equal(store.get('fishbone-formulation:v1'), bad, 'M3 raw data preserved: '+bad);
+  }
+  const good = t.buildExample('goal'); good.id='good1';
+  store.set('fishbone-formulation:v1', JSON.stringify([null, good, {}]));
+  const lib = t.loadLibrary();
+  assert.equal(lib.length, 1, 'M3 good entry survives beside bad entries');
+  assert.equal(lib[0].head, good.head, 'M3 good entry readable');
+  assert.ok(t.getLibraryError().includes('damaged'), 'M3 mixed library warns');
+  t.setDiagram(t.buildExample('goal'));
+  assert.ok(t.saveDiagram().includes('blocked'), 'M3 save blocked until explicit fresh');
+  t.startFreshLibrary();
+  assert.equal(t.loadLibrary().length, 0, 'M3 fresh after explicit choice');
+  assert.equal(t.isValidLibraryEntry(null), false, 'M3 validator null');
+  assert.equal(t.isValidLibraryEntry({head:'h',bones:[]}), true, 'M3 validator minimal good');
+}
+{
+  // M4: environment/people causes are areas, not coating/finishing inputs
+  const tab = diagramFor(T.find(x=>x.id==='tablet'));
+  tab.bones[4].causes.forEach(c=>{ c.selected=['Coating process (if coated)','Room temperature & humidity','Operator / in-process checks'].includes(c.name); });
+  const steps = t.mapSteps(tab);
+  const coating = steps.find(x=>x.key==='tablet:coating');
+  assert.ok(coating.causes.every(x=>x.cause.name==='Coating process (if coated)'),
+    'M4 coating step holds only coating causes');
+  const area = steps.find(x=>x.area);
+  assert.ok(area && area.name.includes('Areas to check'), 'M4 tablet area box exists');
+  assert.deepEqual(area.causes.map(x=>x.cause.name).sort(),
+    ['Operator / in-process checks','Room temperature & humidity'], 'M4 area causes');
+  assert.equal(steps[steps.length-1], area, 'M4 area box after process steps');
+  const txt = t.buildMapTxt(tab);
+  assert.ok(txt.includes('Areas to check (act across process)'), 'M4 txt area section');
+  assert.ok(t.buildMapSvg(tab).includes('AREA TO CHECK'), 'M4 svg area label');
+  const cap = diagramFor(T.find(x=>x.id==='capsule'));
+  cap.bones[4].causes.forEach(c=>{ c.selected=['Lock length / closing force','Room humidity & temperature','Packaging & storage'].includes(c.name); });
+  const csteps = t.mapSteps(cap);
+  assert.ok(csteps.find(x=>x.key==='capsule:closing').causes.every(x=>x.cause.name==='Lock length / closing force'),
+    'M4 capsule closing step holds only closing causes');
+  assert.ok(csteps.find(x=>x.area).causes.length===2, 'M4 capsule area causes');
+}
+{
+  // M5: ASD label narrows to the one process actually chosen
+  const asd = diagramFor(T.find(x=>x.id==='asd'));
+  asd.bones[2].causes.forEach((c,i)=>{ c.selected=i===0; });
+  asd.bones[3].causes.forEach(c=>{ c.selected=false; });
+  assert.ok(t.mapSteps(asd).some(x=>x.name==='Make ASD — Spray drying'), 'M5 spray-only label');
+  assert.ok(t.buildMapTxt(asd).includes('Step: Make ASD — Spray drying'), 'M5 txt spray-only');
+  asd.bones[2].causes.forEach(c=>{ c.selected=false; });
+  asd.bones[3].causes[0].selected=true;
+  assert.ok(t.mapSteps(asd).some(x=>x.name==='Make ASD — Hot-melt extrusion'), 'M5 HME-only label');
+  asd.bones[2].causes[0].selected=true;
+  assert.ok(t.mapSteps(asd).some(x=>x.name.includes('OR')), 'M5 both chosen keeps OR');
+  asd.bones[2].causes.forEach(c=>{ c.selected=false; });
+  asd.bones[3].causes.forEach(c=>{ c.selected=false; });
+  assert.ok(t.mapSteps(asd).some(x=>x.name.includes('OR')), 'M5 none chosen keeps OR');
+}
+{
+  // S1: example copy carries no fake note/evidence/status
+  for (const mode of ['goal','problem']){
+    const c = t.exampleCopy(mode);
+    assert.equal(c.note, '', 'S1 '+mode+' note cleared');
+    assert.ok(c.bones.every(b=>b.causes.every(x=>x.evidence===''&&x.status==='')), 'S1 '+mode+' evidence/status cleared');
+    assert.equal(t.starredCauses(c).length, 3, 'S1 '+mode+' stars kept as editable ideas');
+  }
+  assert.ok(t.buildExample('problem').note.includes('180 nm'), 'S1 example page still shows illustration facts');
+}
+{
+  // S6: whole-word keyword matching
+  let w = t.freshWizard(); t.setWizard(w);
+  let p = t.keywordProposal('Drug loading below target in solid dispersion');
+  assert.ok(p && p.templateId==='asd', 'S6 solid dispersion proposes ASD: '+JSON.stringify(p));
+  w = t.freshWizard(); w.templateId='capsule'; w.mode='goal'; t.setWizard(w);
+  p = t.keywordProposal('Dissolution is slow from my capsule');
+  assert.ok(!p || !p.matched.includes('low'), 'S6 low does not match inside slow: '+JSON.stringify(p));
+  w = t.freshWizard(); t.setWizard(w);
+  p = t.keywordProposal('My liposome leaks drug on storage');
+  assert.ok(p && p.uncovered==='liposome', 'S6 uncovered system note: '+JSON.stringify(p));
+}
+{
+  // S7/S9 wording + S8 prompt
+  const app = readFileSync(root+'app.js','utf8');
+  const readme = readFileSync(root+'README.md','utf8');
+  for (const [name,text] of [['app.js',app],['README',readme]]){
+    assert.ok(!text.includes('INPUTS — you control'), name+' S7 no false inputs label');
+    assert.ok(!text.includes('inputs you control'), name+' S7 no inputs-you-control wording');
+    assert.ok(text.includes('possible causes acting here') || text.includes('Possible causes acting here'),
+      name+' S7 acting-here wording');
+  }
+  assert.ok(app.includes("Don't include confidential data or unpublished results"), 'S8 confidential warning in app');
+  const prompt = t.buildAiPrompt(t.buildExample('problem'));
+  assert.ok(prompt.includes('Maximum 5'), 'S8 prompt max 5 missing causes');
+  assert.ok(prompt.includes('Ask me questions instead of assuming'), 'S8 prompt ask instead of assuming');
+  const noNotes = t.buildAiPrompt(t.buildExample('problem'), true);
+  assert.ok(!noNotes.includes('comparing drying with and without sugar'), 'S8 exclude-notes removes evidence');
+  for (const s of ['Particle size varies a lot between repeat batches','no crystals detected',
+                   'add your number + method','rough rule of thumb','check your supplier specification',
+                   'common starting point to screen, not an optimum','set your own'])
+    assert.ok(all.includes(s), 'S9 wording present: '+s);
+  for (const s of ['Batch size varies','(no crystals) after drying','(single Tg, no crystals)','Tg − 50 rule of thumb)'])
+    assert.ok(!all.includes(s), 'S9 stale wording gone: '+s);
+  // M1/M2 static guards: no blur re-render, error lives in save bar
+  assert.ok(!app.includes('onchange=()=>renderResult'), 'M1 no onchange full re-render');
+  assert.ok(app.includes('id="saveStatus"') && app.includes('class="saveerror" role="alert"'), 'M2 error in save bar');
+  assert.ok(app.includes('id="enlargeTop"'), 'M6 enlarge above picture');
+}
 
 console.log('All Fishbone validation checks passed: 8 templates, 46 bones, 196 causes.');

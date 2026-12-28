@@ -7,17 +7,17 @@ window.FISHBONE_TEMPLATES = [
   "short": "ANP",
   "desc": "Drug-rich amorphous particles made by precipitation — high loading, redispersion is key.",
   "goalIdeas": [
-   "Small particle size after redispersion",
+   "Particle size after redispersion within my target (add your number + method)",
    "Uniform particle size (low PDI)",
    "High drug loading with good recovery",
-   "Particles stay amorphous (no crystals) after drying",
+   "Particles stay amorphous (no crystals detected) after drying",
    "Redisperses to original size after storage"
   ],
   "problemIdeas": [
    "Particles grow within hours after precipitation",
    "Dried powder will not redisperse to nano size",
    "Crystals appear during drying or storage",
-   "Batch size varies a lot between repeats",
+   "Particle size varies a lot between repeat batches",
    "Recovery / yield is low"
   ],
   "bones": [
@@ -89,7 +89,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Surfactant type & HLB",
-      "why": "Poor surface fit gives weak protection. Above the CMC, micelles may dissolve drug. HLB alone is a weak guide for particle stabilisers.",
+      "why": "Poor surface fit gives weak protection. Above the CMC (concentration where surfactant forms micelles), micelles may dissolve drug. HLB (hydrophilic–lipophilic balance) alone is a weak guide for particle stabilisers.",
       "sub": [
        "HLB value",
        "Micelle formation (CMC)"
@@ -213,13 +213,13 @@ window.FISHBONE_TEMPLATES = [
       "name": "Removal method & time",
       "why": "Leftover solvent plasticises particles and can cause growth/fusion; removal must be complete but gentle.",
       "sub": [
-       "Evaporation / dialysis / TFF",
+       "Evaporation / dialysis / TFF (tangential flow filtration)",
        "Time & vacuum"
       ]
      },
      {
       "name": "Drying temperature vs wet Tg",
-      "why": "Drying near/above wet Tg can fuse particles into agglomerates that won't redisperse.",
+      "why": "Drying near/above wet Tg (glass transition temperature of the wet particles) can fuse particles into agglomerates that won't redisperse. Tg′ is the freeze-concentrated glass transition used in freeze-drying.",
       "sub": [
        "Wet Tg estimate",
        "Product temperature",
@@ -247,7 +247,7 @@ window.FISHBONE_TEMPLATES = [
       "why": "Leftovers lower Tg and can trigger crystallisation in storage; also safety limits apply.",
       "sub": [
        "Residual solvent test",
-       "Moisture (KF/LOD)"
+       "Moisture (KF = Karl Fischer water test / LOD = loss on drying)"
       ]
      },
      {
@@ -561,7 +561,7 @@ window.FISHBONE_TEMPLATES = [
       "why": "Lowers Tg, threatens stability and must meet safety (ICH Q3C) limits.",
       "sub": [
        "GC residual solvent",
-       "KF moisture"
+       "KF moisture (Karl Fischer water test)"
       ]
      },
      {
@@ -587,8 +587,8 @@ window.FISHBONE_TEMPLATES = [
     "prompt": "Could storage or testing mislead you?",
     "causes": [
      {
-      "name": "Storage temp vs Tg (Tg − 50 rule of thumb)",
-      "why": "Storing well below Tg slows mobility; close to Tg, crystallisation accelerates.",
+      "name": "Storage temperature vs Tg",
+      "why": "Storing well below Tg (glass transition temperature) slows mobility; close to Tg, crystallisation accelerates. A rough rule of thumb is storing about 50 °C below Tg — check a source for your system, it is not a target.",
       "sub": [
        "ASD Tg (DSC)",
        "Storage condition"
@@ -636,7 +636,7 @@ window.FISHBONE_TEMPLATES = [
   "short": "Co-amorphous",
   "desc": "Drug + small-molecule coformer (no polymer) — interaction and molar ratio are central.",
   "goalIdeas": [
-   "Single-phase co-amorphous (single Tg, no crystals)",
+   "Co-amorphous with no crystals detected (check single Tg + PXRD)",
    "Higher solubility/dissolution than crystalline drug",
    "Stays amorphous on storage",
    "Good dissolution without rapid precipitation",
@@ -748,7 +748,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Drug : coformer molar ratio",
-      "why": "1:1 is common starting point, but optimum for Tg/stability may be 1:2, 2:1 or other — ratio changes everything.",
+      "why": "A 1:1 molar ratio is a common starting point to screen, not an optimum: best Tg/stability may be 1:2, 2:1 or other — ratio changes everything.",
       "sub": [
        "Ratios screened",
        "Highest Tg ratio"
@@ -782,7 +782,7 @@ window.FISHBONE_TEMPLATES = [
       "name": "Water content of starting materials",
       "why": "Hydrates/wet coformer change effective ratio and mobility.",
       "sub": [
-       "KF of each",
+       "KF water test of each",
        "Hydrate form"
       ]
      }
@@ -920,7 +920,7 @@ window.FISHBONE_TEMPLATES = [
       "name": "Stability time points",
       "why": "Early checks catch fast failure. Shelf life needs formal long-term stability testing — a few weeks cannot prove it.",
       "sub": [
-       "1/2/4/12 weeks",
+       "Example pull points (e.g. 1/2/4/12 weeks — set your own)",
        "Open vs closed dish"
       ]
      }
@@ -934,7 +934,7 @@ window.FISHBONE_TEMPLATES = [
   "short": "Nanocrystal",
   "desc": "Pure drug crystals reduced to nano size by milling or homogenisation.",
   "goalIdeas": [
-   "Small particle size",
+   "Particle size within my target (add your number + method)",
    "Redisperses after drying without size growth",
    "No crystal-form change during milling",
    "Stable size in suspension",
@@ -1156,7 +1156,7 @@ window.FISHBONE_TEMPLATES = [
       "name": "Residual moisture",
       "why": "Moisture lets crystals grow/fuse in storage.",
       "sub": [
-       "KF/LOD",
+       "KF/LOD (water tests)",
        "Packaging"
       ]
      },
@@ -1329,7 +1329,7 @@ window.FISHBONE_TEMPLATES = [
       ]
      },
      {
-      "name": "Drying temp & final moisture (LOD)",
+      "name": "Drying temp & final moisture (LOD = loss on drying)",
       "why": "Too dry: brittle/capping. Too wet: sticking, instability.",
       "sub": [
        "LOD % target",
@@ -1343,10 +1343,10 @@ window.FISHBONE_TEMPLATES = [
     "prompt": "Does powder fill each die the same?",
     "causes": [
      {
-      "name": "Flowability (Carr index / Hausner / flow rate)",
+      "name": "Flowability (Carr index / Hausner ratio — tapped vs bulk density; flow rate)",
       "why": "Poor flow = variable die fill = weight/content variation, worse at speed.",
       "sub": [
-       "Carr/Hausner",
+       "Carr/Hausner (density-based flow indices)",
        "Angle of repose"
       ]
      },
@@ -1568,7 +1568,7 @@ window.FISHBONE_TEMPLATES = [
       "name": "Flow & compressibility of blend",
       "why": "Powder must flow into dosator/disc and form coherent plug that transfers cleanly.",
       "sub": [
-       "Carr/Hausner",
+       "Carr/Hausner (density-based flow indices)",
        "Plug formation"
       ]
      },
@@ -1604,7 +1604,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Shell moisture content",
-      "why": "Gelatin shells normally hold about 13–16% moisture, which plasticises the shell; too dry = brittle/crack, too wet = soft/sticky. HPMC holds much less (about 4–8%).",
+      "why": "Gelatin shells typically hold roughly 13–16% moisture (check your supplier specification), which plasticises the shell; too dry = brittle/crack, too wet = soft/sticky. HPMC typically holds much less, roughly 4–8%.",
       "sub": [
        "Shell moisture",
        "Room RH"
@@ -1660,7 +1660,7 @@ window.FISHBONE_TEMPLATES = [
       "name": "Moisture content of fill",
       "why": "Affects flow, plug, shell moisture exchange and stability.",
       "sub": [
-       "LOD/KF %",
+       "LOD/KF % (water tests)",
        "Drying conditions"
       ]
      },
