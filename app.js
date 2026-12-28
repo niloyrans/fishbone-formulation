@@ -256,7 +256,7 @@ const MAP_STEPS={
  coamorphous:{sequential:true,steps:[
   {key:'coamorphous:prepare',name:'Choose drug, coformer & ratio',output:'Mixture composition set',bones:[0,1,2]},
   {key:'coamorphous:make',name:'Preparation method',output:'Co-amorphous solid',bones:[3]},
-  {key:'coamorphous:dissolution',name:'Dissolution behaviour (check)',output:'Dissolution profile',bones:[4]},
+  {key:'coamorphous:dissolution',name:'Dissolution testing / performance evaluation (check)',output:'Dissolution profile',bones:[4]},
   {key:'coamorphous:storage',name:'Storage & measurement',output:'Measured result',bones:[5]}]},
  nanocrystal:{sequential:true,steps:[
   {key:'nanocrystal:prepare',name:'Prepare drug + stabilizer',output:'Drug + stabilizer ready',bones:[0,1]},
@@ -269,7 +269,7 @@ const MAP_STEPS={
   {key:'tablet:blending',name:'Blending & granulation',output:'Granules / blend',bones:[1]},
   {key:'tablet:filling',name:'Powder flow & die filling',output:'Filled dies',bones:[2]},
   {key:'tablet:compression',name:'Compression',output:'Compressed tablets',bones:[3]},
-  {key:'tablet:coating',name:'Coating & finishing',output:'Coated / finished tablets',bones:[4],
+  {key:'tablet:coating',name:'Optional coating (if used) / finishing',output:'Finished tablets (coated only if you coat)',bones:[4],
    areaCauses:[{bone:4,names:['Room temperature & humidity','Operator / in-process checks','Equipment cleaning / changeover']}]},
   {key:'tablet:measurement',name:'Measurement & quality tests',output:'Quality test results',bones:[5]}]},
  capsule:{sequential:true,steps:[
@@ -380,13 +380,16 @@ function mapSteps(d){
           output:'Check across the whole process',bones:active,causes:areaCauses,area:true});
     }
   });
-  // User-added bones are not in the template mapping: show each as its own
-  // step/area at the end instead of dropping its causes.
+  // User-added bones are not in the template mapping. In a sequential
+  // template they must NOT become fake Start/Stop process steps: a bone the
+  // user typed is a category to check, not a known manufacturing operation.
+  // Show each after the sequence as an additional area to check.
   d.bones.forEach((bone,bi)=>{
     if(used.has(bone.key) || bone.na) return;
-    steps.push({key:'extra:'+bone.key,name:bone.name,
-      output:def.sequential?'Output of this step':'What to check here',
-      bones:[{bone,bi}],
+    steps.push({key:'extra:'+bone.key,
+      name:def.sequential?'Additional area to check: '+bone.name:bone.name,
+      output:'What to check here',
+      bones:[{bone,bi}], area:!!def.sequential, additional:!!def.sequential,
       causes:bone.causes.filter(c=>c.selected).map(cause=>({bone,cause}))});
   });
   // Area boxes go after all process steps, never inside the sequence.
@@ -396,12 +399,19 @@ function buildMapTxt(d){
   const steps=mapSteps(d), sequential=mapIsSequential(d);
   const L=['',sequential?'## Process map (input / output, in order)'
                         :'## Areas to check (not a sequence — these areas do not happen in order)'];
+  if(!steps.length){
+    L.push('No applicable process areas to display. Every bone is marked not applicable, or no bones remain.');
+    return L.join('\n');
+  }
   let stepNo=0;
   steps.forEach((step,i)=>{
     const inputs=step.causes.length
       ? step.causes.map(({bone,cause})=>(cause.star?'★ ':'')+cause.name+' ('+bone.name+')').join('; ')
       : '(none chosen)';
-    if(step.area){
+    if(step.additional){
+      L.push('- Additional areas to check (not process steps): '+step.name.replace(/^Additional area to check: /,'')+' -> Check: '+mapOutput(d,step));
+      L.push('   Possible causes acting here: '+inputs);
+    } else if(step.area){
       L.push('- '+step.name+' -> Check: '+mapOutput(d,step));
       L.push('   Possible causes acting here: '+inputs);
     } else if(sequential){
@@ -429,6 +439,16 @@ function wrapBalanced(text, maxChars, maxLines){
 }
 function buildMapSvg(d){
   const steps=mapSteps(d), sequential=mapIsSequential(d);
+  if(!steps.length){
+    // Every bone N/A (or removed): never emit invalid dimensions
+    // (Math.max of an empty list is -Infinity). Show an honest empty map.
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="920" height="230" viewBox="0 0 920 230" role="img" aria-label="Process map: no applicable process areas to display">`
+      +`<rect width="920" height="230" fill="#ffffff"/>`
+      +`<text x="28" y="52" font-family="system-ui,sans-serif" font-size="17" font-weight="700" fill="#17323b">Process map — ${esc(d.head)}</text>`
+      +`<text x="28" y="104" font-family="system-ui,sans-serif" font-size="16" fill="#17323b">No applicable process areas to display.</text>`
+      +`<text x="28" y="134" font-family="system-ui,sans-serif" font-size="14.5" fill="#41565f">Every bone is marked not applicable, or no bones remain. Untick “Not applicable” in Edit, or add a bone, to see the map.</text>`
+      +`<text x="28" y="202" font-family="system-ui,sans-serif" font-size="13.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first.</text></svg>`;
+  }
   const colW=292, left=96, right=104;
   const width=Math.max(920,left+steps.length*colW+right+(steps.some(st=>st.area)?84:0));
   const boxX=i=>left+i*colW+(steps[i].area?84:0)+14, boxW=colW-28, pad=18;
@@ -459,7 +479,7 @@ function buildMapSvg(d){
   subLines.forEach((ln,li)=>{
     s+=`<text x="28" y="${subY+li*19}" font-family="system-ui,sans-serif" font-size="14.5" fill="#41565f">${esc(ln)}</text>`;
   });
-  if(sequential){
+  if(sequential && steps.some(st=>!st.area)){
     const midY=stepY+stepH/2;
     s+=`<rect x="12" y="${midY-19}" width="66" height="38" rx="19" fill="#cdeae4"/><text x="45" y="${midY+5}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#0b5e57" text-anchor="middle">Start</text>`;
     const seqCount=steps.filter(st=>!st.area).length;
@@ -488,7 +508,7 @@ function buildMapSvg(d){
     s+=`<line x1="${cx}" y1="${outY+outH}" x2="${cx}" y2="${stepY}" stroke="${color}" stroke-width="1.6"/>`;
     // step / area box
     s+=`<rect x="${x}" y="${stepY}" width="${boxW}" height="${stepH}" rx="10" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
-    s+=`<text x="${x+pad}" y="${stepY+20}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="${color}">${step.area?'AREA TO CHECK':(sequential?'STEP '+(steps.filter((st,j)=>!st.area&&j<=i).length):'AREA')}</text>`;
+    s+=`<text x="${x+pad}" y="${stepY+20}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="${color}">${step.additional?'ADDITIONAL AREA TO CHECK':(step.area?'AREA TO CHECK':(sequential?'STEP '+(steps.filter((st,j)=>!st.area&&j<=i).length):'AREA'))}</text>`;
     const nameLines=wrapBalanced(step.name,26,3);
     nameLines.forEach((ln,li)=>{
       const y=stepY+stepH-14-(nameLines.length-1-li)*16;
@@ -565,9 +585,13 @@ function safeFilename(d){
 }
 
 /* ---------- optional AI check via copy-paste (no key, no server) ---------- */
-function buildAiPrompt(d, excludeNotes){
+function buildAiPrompt(d, excludeNotes=true){
   if(excludeNotes){
+    // Exclude ALL optional notes: the general note AND every cause-level
+    // "What happened" evidence note. Anything less misleads the user about
+    // what confidential text may leave the device.
     d=clone(d);
+    d.note='';
     d.bones.forEach(b=>b.causes.forEach(c=>{ c.evidence=''; }));
   }
   return [
@@ -629,7 +653,7 @@ function downloadPng(d, onError, svgOverride, suffix){
 }
 
 /* ---------- library (localStorage, explicit Save only) ---------- */
-let libraryError='', corruptLibraryRaw=null, confirmFreshLibrary=false;
+let libraryError='', corruptLibraryRaw=null, confirmFreshLibrary=false, deleteError='';
 function isValidLibraryEntry(d){
   return !!d && typeof d==='object' && !Array.isArray(d)
     && typeof d.head==='string' && Array.isArray(d.bones)
@@ -738,7 +762,8 @@ function renameDiagram(id,title){
 }
 function queueDelete(id){
   loadLibrary();
-  if(libraryError){ render(); return; }
+  deleteError='';
+  if(libraryError){ deleteError='Delete is blocked while saved data looks damaged. Nothing was deleted.'; render(); return; }
   if(!deleteQueue.includes(id)) deleteQueue.push(id);
   confirmDeleteId=null; processDeleteQueue(); render();
 }
@@ -747,9 +772,15 @@ function processDeleteQueue(){
   deletingId=deleteQueue.shift();
   setTimeout(()=>{
     loadLibrary();
-    if(!libraryError){
+    if(libraryError){
+      deleteError='Delete is blocked while saved data looks damaged. Nothing was deleted.';
+    } else {
       const lib=loadLibrary().filter(x=>x.id!==deletingId);
-      try{ storeLibrary(lib); }catch(e){}
+      try{ storeLibrary(lib); }
+      catch(e){
+        // Never swallow this: storage still holds the fishbone, so say so.
+        deleteError='Could not delete in this browser (storage full or blocked). The fishbone is still saved — nothing was deleted.';
+      }
     }
     deletingId=null; processDeleteQueue(); render();
   },180);
@@ -796,7 +827,7 @@ function renderHome(){
       h+=`<button type="button" class="card ${wizard.templateId===t.id?'sel':''}" data-template="${t.id}">
         <span class="big">${esc(t.name)} ${wizard.templateId===t.id?'✓':''}</span><p>${esc(t.desc)}</p></button>`;
     });
-    h+=`</div><div class="row"><button class="btn" id="nextBtn" type="button">Next: your situation</button></div>`;
+    h+=`</div><p class="note">Tap <strong>Next</strong> in the bar at the bottom when ready.</p>`;
   }
   else if(wizard.step===2){
     const goalEx=tpl.goalIdeas[0]||'Your result here', probEx=tpl.problemIdeas[0]||'Your problem here';
@@ -807,9 +838,8 @@ function renderHome(){
     <button type="button" class="card ${wizard.mode==='problem'?'sel':''}" data-mode="problem">
       <span class="big">Something went wrong ${wizard.mode==='problem'?'✓':''}</span>
       <p>Example head: “${esc(probEx)}”</p><p>Ask: why might this happen? List reasons, then check likely ones first.</p></button>
-    </div><p class="note">Either way, the bones hold possible causes. Only the head and your next action change.</p>
-    <div class="row"><button class="btn plain" id="backBtn" type="button">Back</button>
-    <button class="btn" id="nextBtn" type="button">Next: one clear head</button></div>`;
+    </div><p class="note">Either way, the bones hold possible causes. Only the head and your next action change.
+    Tap <strong>Next</strong> in the bar at the bottom when ready.</p>`;
   }
   else if(wizard.step===3){
     const ideas=wizard.mode==='goal'?tpl.goalIdeas:tpl.problemIdeas;
@@ -847,9 +877,8 @@ function renderHome(){
     <textarea id="noteInput" rows="2" maxlength="4000" placeholder="${esc(notePh)}">${esc(wizard.note)}</textarea>
     <div class="panel"><strong>Preview:</strong> ${tpl.bones.map((b,i)=>`<span style="color:${BONE_COLORS[i%BONE_COLORS.length]}">●</span> ${esc(b.name)}`).join(' &nbsp; ')}
     &nbsp;→&nbsp; <strong>${esc(wizard.head.trim()||'Your result/problem here (head)')}</strong>
-    <p class="note">Bones group the possible causes. The head is the one result or problem.</p></div>
-    <div class="row"><button class="btn plain" id="backBtn" type="button">Back</button>
-    <button class="btn" id="nextBtn" type="button">Next: possible causes</button></div>`;
+    <p class="note">Bones group the possible causes. The head is the one result or problem.
+    Tap <strong>Next</strong> in the bar at the bottom when ready.</p></div>`;
   }
   else if(wizard.step===4){
     h+=`<h2>What could cause this?</h2>
@@ -885,15 +914,14 @@ function renderHome(){
       <button type="button" class="btn ghost" data-addcustom="${bi}">Add</button></div></section>`;
     });
     h+=`<p class="note">Next you can star a few to check first (optional — 3 is a good start, any number is allowed).
-    Nothing is saved yet. Download works without saving; tap Save only if you want to keep it.</p>
-    <div class="row"><button class="btn plain" id="backBtn" type="button">Back</button>
-    <button class="btn" id="buildBtn" type="button">See my fishbone</button></div>`;
+    Nothing is saved yet. Download works without saving; tap Save only if you want to keep it.
+    Tap <strong>See my fishbone</strong> in the bar at the bottom when ready.</p>`;
   }
 
   h+=renderLibrary();
   h+=`<div class="savebar wizardbar"><span>Step ${wizard.step} of 4${wizard.step===4?' · '+chosenCount()+' cause(s) chosen':''}</span>
   <span class="row" style="margin:0">${wizard.step>1?'<button class="btn plain" id="wizBack" type="button">Back</button>':''}
-  ${wizard.step<4?'<button class="btn" id="wizNext" type="button">Next</button>'
+  ${wizard.step<4?`<button class="btn" id="wizNext" type="button">${['','Next: your situation','Next: one clear head','Next: possible causes'][wizard.step]}</button>`
                  :'<button class="btn" id="wizBuild" type="button">See my fishbone</button>'}</span></div>`;
   app.innerHTML=h;
   bindHome();
@@ -914,6 +942,7 @@ function renderLibrary(){
     </div></div>`;
     if(!lib.length) return h;
   }
+  if(deleteError) h+=`<div class="warn" role="alert">⚠ ${esc(deleteError)}</div>`;
   if(deleteQueue.length||deletingId) h+='<p class="note" role="status">Deleting…</p>';
   if(!lib.length) return h+'<div class="panel">None saved yet. When you tap Save on a fishbone, it will appear here.</div>';
   lib.forEach(d=>{
@@ -947,9 +976,23 @@ function renderLibrary(){
 function bindHome(){
   const sl=$('#savedLink');
   if(sl) sl.onclick=()=>{ const el=$('#librarySection'); if(el) el.scrollIntoView({behavior:'smooth'}); };
-  const wb=$('#wizBack'); if(wb) wb.onclick=()=>{ const b=$('#backBtn'); if(b) b.click(); };
-  const wn=$('#wizNext'); if(wn) wn.onclick=()=>{ const b=$('#nextBtn'); if(b) b.click(); };
-  const wbd=$('#wizBuild'); if(wbd) wbd.onclick=()=>{ const b=$('#buildBtn'); if(b) b.click(); };
+  const wb=$('#wizBack'); if(wb) wb.onclick=()=>{ wizard.step=Math.max(1,wizard.step-1); wizard.error=''; render(); };
+  const wn=$('#wizNext'); if(wn) wn.onclick=()=>{
+    if(wizard.step===3 && !wizard.head.trim()){
+      wizard.error='Tap an idea, or write one sentence. That sentence becomes the head of the fish.'; render(); return;
+    }
+    wizard.error=''; wizard.step=Math.min(4,wizard.step+1); render();
+  };
+  const wbd=$('#wizBuild'); if(wbd) wbd.onclick=()=>{
+    if(chosenCount()===0){
+      wizard.error='Tap at least one possible cause first — an empty fishbone cannot help you decide what to check.';
+      render(); window.scrollTo(0,0); return;
+    }
+    diagram=buildFromWizard(); savedSnapshot='__unsaved__';
+    const keepTemplate=wizard.templateId, keepMode=wizard.mode;
+    wizard=freshWizard(); wizard.templateId=keepTemplate; wizard.mode=keepMode;
+    view='result'; render();
+  };
   $('#seeExample').onclick=()=>{ view='example'; render(); };
   $('#seeLearn').onclick=()=>{ view='learn'; render(); };
   app.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
@@ -1030,23 +1073,6 @@ function bindHome(){
   app.querySelectorAll('[data-delcustom]').forEach(b=>b.onclick=()=>{
     wizard.custom=wizard.custom.filter(c=>c.id!==b.dataset.delcustom); render();
   });
-  const back=$('#backBtn'); if(back) back.onclick=()=>{ wizard.step=Math.max(1,wizard.step-1); wizard.error=''; render(); };
-  const next=$('#nextBtn'); if(next) next.onclick=()=>{
-    if(wizard.step===3 && !wizard.head.trim()){
-      wizard.error='Tap an idea, or write one sentence. That sentence becomes the head of the fish.'; render(); return;
-    }
-    wizard.error=''; wizard.step=Math.min(4,wizard.step+1); render();
-  };
-  const build=$('#buildBtn'); if(build) build.onclick=()=>{
-    if(chosenCount()===0){
-      wizard.error='Tap at least one possible cause first — an empty fishbone cannot help you decide what to check.';
-      render(); window.scrollTo(0,0); return;
-    }
-    diagram=buildFromWizard(); savedSnapshot='__unsaved__';
-    const keepTemplate=wizard.templateId, keepMode=wizard.mode;
-    wizard=freshWizard(); wizard.templateId=keepTemplate; wizard.mode=keepMode;
-    view='result'; render();
-  };
   const dlCorrupt=$('#downloadCorrupt');
   if(dlCorrupt) dlCorrupt.onclick=()=>{
     if(corruptLibraryRaw!==null)
@@ -1150,7 +1176,8 @@ function renderResult(){
 
   <section class="panel"><h2 style="margin-top:0">Ask AI to check this (optional)</h2>
   <p>This tool has no built-in AI, no key and no account. A button copies a ready prompt with your whole fishbone and opens ChatGPT or Gemini — you paste it there yourself, so only what you paste goes to that AI service. <strong>Don't include confidential data or unpublished results</strong> — check the pasted text before sending. AI can be wrong: treat its answer as ideas to verify, not proof.</p>
-  <label style="font-weight:400"><input type="checkbox" id="aiExcludeNotes"> Exclude my “What happened” notes from the prompt</label>
+  <label style="font-weight:400"><input type="checkbox" id="aiExcludeNotes" checked> Exclude <strong>all</strong> my notes from the prompt — general note and “What happened” notes (recommended)</label>
+  <p class="note" id="aiPromptSummary">Prompt contains: your head, chosen and unchosen causes, ★ check-first stars, and the process map. Your notes are <strong>excluded</strong>.</p>
   <div class="row">
     <button type="button" class="btn plain" data-aicheck="https://chatgpt.com/">Copy prompt + open ChatGPT</button>
     <button type="button" class="btn plain" data-aicheck="https://gemini.google.com/app">Copy prompt + open Gemini</button>
@@ -1164,14 +1191,15 @@ function renderResult(){
   <p class="note">${mapIsSequential(d)
     ?'Read left to right: middle box is the step you do, box below is possible causes acting here, box above is output you get and can check. Material bones are grouped into preparation steps; alternative processes are one step labelled OR. It uses your fishbone — nothing extra to fill.'
     :'These areas do not happen in order, so there is no Start/Stop sequence. Middle box is an area to check, box below is possible causes, box above is what to check. It uses your fishbone — nothing extra to fill.'}</p>
-  ${showMap?`<p class="swipehint">↔ Swipe sideways to see the whole map — or download the map picture below.</p><div class="picwrap mapwrap">${buildMapSvg(d)}</div>
+  ${showMap?(mapSteps(d).length?`<p class="swipehint">↔ Swipe sideways to see the whole map — or download the map picture below.</p><div class="picwrap mapwrap">${buildMapSvg(d)}</div>
   <div class="row">
     <button class="btn plain" id="dlMapPng" type="button">Download map picture (PNG)</button>
     <button class="btn plain" id="dlMapSvg" type="button">Map for editing (SVG)</button>
   </div>
   <h3>${mapIsSequential(d)?'Step outputs':'What to check'} (edit if wrong)</h3>
-  ${mapSteps(d).map(step=>`<label>${esc(step.name)} — ${mapIsSequential(d)?'output':'check'}<input type="text" maxlength="120" value="${esc(mapOutput(d,step))}" data-mapout="${esc(step.key)}"></label>`).join('')}
-  `:''}</section>
+  ${mapSteps(d).map(step=>`<label>${esc(step.name)} — ${mapIsSequential(d)&&!step.area?'output':'check'}<input type="text" maxlength="120" value="${esc(mapOutput(d,step))}" data-mapout="${esc(step.key)}"></label>`).join('')}
+  `:`<div class="warn" role="status"><strong>No applicable process areas to display.</strong>
+  Every bone is marked not applicable, or no bones remain. Untick “Not applicable” in Edit below, or add a bone, to see the map. Map downloads are unavailable until then.</div>`):''}</section>
 
   <section class="panel"><button class="btn plain" id="laterToggle" type="button" aria-expanded="${showLater}">
     ${showLater?'Hide':'Later: record what happened (optional)'}</button>
@@ -1309,7 +1337,14 @@ function bindResult(){
     const f=findCause(b.dataset.star); if(f) f.cause.star=!f.cause.star; renderResult();
   });
 
-  const aiPrompt=()=>buildAiPrompt(d, !!($('#aiExcludeNotes')&&$('#aiExcludeNotes').checked));
+  const aiExclude=$('#aiExcludeNotes');
+  if(aiExclude) aiExclude.onchange=()=>{
+    const sum=$('#aiPromptSummary');
+    if(sum) sum.innerHTML=aiExclude.checked
+      ? 'Prompt contains: your head, chosen and unchosen causes, ★ check-first stars, and the process map. Your notes are <strong>excluded</strong>.'
+      : 'Prompt contains: your head, chosen and unchosen causes, ★ check-first stars, the process map, <strong>and all your notes</strong> (general note + “What happened” notes). Check them for confidential data before pasting.';
+  };
+  const aiPrompt=()=>buildAiPrompt(d, !aiExclude || aiExclude.checked);
   app.querySelectorAll('[data-aicheck]').forEach(b=>b.onclick=()=>{
     const ok=copyTextSync(aiPrompt());
     const note=$('#aiCopyNote');

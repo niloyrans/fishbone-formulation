@@ -101,16 +101,33 @@ honestly: material bones merge into a preparation step, and alternative
 processes merge into one step labelled **OR** (for ASD: spray drying OR
 hot-melt extrusion — you do one, not both in sequence). Classic 6M and Blank
 are not a sequence at all, so their map is shown as **areas to check**, with
-no Start/Stop arrows.
+no Start/Stop arrows. Causes that act across the whole process (for example
+room humidity or operator checks) and bones you add yourself are also shown
+as areas to check after the sequence, never as fake process steps. Optional
+stages are labelled as such (for example tablet coating *if used*, and
+co-amorphous dissolution as a testing/evaluation stage).
+
+The map is a **suggested representation for thinking, not a validated
+manufacturing process**. It does not prove that steps happen in that order
+in your lab, and it is not a batch record or a substitute for your own
+process knowledge. If every bone is marked not applicable, the map says so
+instead of drawing an empty sequence.
 
 ## Optional AI check (copy-paste)
 
 **Ask AI to check this (optional)** on the result screen copies a ready
-prompt containing your whole fishbone (including the process map) and opens
-ChatGPT or Gemini. You paste it there yourself. There is no API key, no
-account in this tool, and no built-in AI: this tool sends nothing anywhere,
-and only what you paste — do not include confidential data or unpublished results; check the pasted text before sending goes to the AI service you choose, under that
-service's terms — so do not paste anything you would not share with it.
+prompt and opens ChatGPT or Gemini. You paste it there yourself. There is no
+API key, no account in this tool, and no built-in AI: this tool sends
+nothing anywhere, and only what you paste goes to the AI service you choose,
+under that service's terms — so do not paste anything you would not share
+with it, and check the pasted text before sending.
+
+The prompt contains your head, chosen and unchosen causes, check-first
+stars, and the process map. By default, **all your notes are excluded** —
+both the general note and every “What happened” note — via the
+*Exclude all my notes* checkbox (ticked by default). Untick it only if you
+want your notes included, and check them first for confidential data or
+unpublished results. The panel states what the prompt contains either way.
 
 The prompt asks the AI to assess your head, selected causes, missing causes
 and check-first stars, with reasoning and uncertainty, and tells it never to
@@ -186,6 +203,23 @@ python3 -m http.server 8000
 
 No dependencies to install, no API keys, no account. Saved fishbones use
 your browser's local storage.
+
+## Tests
+
+The validation suite needs Node.js (any recent version; no packages to
+install):
+
+```bash
+node tests/validate.mjs
+```
+
+It checks template/bone/cause counts and duplicates, science and privacy
+wording, process-map structure and sequence honesty, AI-prompt safeguards
+and note exclusion, explicit-Save behaviour, damaged-library handling, and
+picture geometry. It does **not** prove the app works on a real phone,
+that clipboard/download behaviour works in every browser, or that a
+beginner understands each screen — those need a real device and a real
+first-time user.
 
 ## Contributing
 

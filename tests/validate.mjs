@@ -10,7 +10,7 @@ const sandbox = {
   console, setTimeout, clearTimeout, URL, Blob, Image: class {},
   localStorage: {
     getItem: k => store.has(k) ? store.get(k) : null,
-    setItem: (k,v) => store.set(k, String(v)),
+    setItem: (k,v) => { if(sandbox.failStorage) throw new Error('storage blocked (simulated)'); store.set(k, String(v)); },
     removeItem: k => store.delete(k)
   },
   document: { querySelector: () => el(), querySelectorAll: () => [], addEventListener(){}, createElement: () => el(), body:{appendChild(){}} },
@@ -24,7 +24,7 @@ vm.runInContext(readFileSync(root+'data.js','utf8'), sandbox);
 const appSrc = readFileSync(root+'app.js','utf8') +
   '\n;globalThis.__t={buildSvg,buildTxt,buildExample,keywordProposal,solutionWarning,saveDiagram,loadLibrary,duplicateDiagram,queueDelete,starredCauses,selectedCauses,' +
   'buildMapSvg,buildMapTxt,renameDiagram,mapSteps,mapOutput,setMapOutput,mapIsSequential,buildAiPrompt,startFreshLibrary,exampleCopy,isValidLibraryEntry,' +
-  'getLibraryError:()=>libraryError,getView:()=>view,' +
+  'getLibraryError:()=>libraryError,getDeleteError:()=>deleteError,getView:()=>view,' +
   'setDiagram:d=>{diagram=d;},getDiagram:()=>diagram,setWizard:w=>{wizard=w;},freshWizard,templateById};';
 vm.runInContext(appSrc, sandbox);
 const T = sandbox.window.FISHBONE_TEMPLATES, t = sandbox.__t;
@@ -386,6 +386,115 @@ for (const tpl of T){
   assert.equal(lib[0].head, d.head, 'rename does not change head/causes');
   assert.ok(t.renameDiagram(id,'   ').includes('Write a name'), 'empty rename refused');
   assert.equal(t.loadLibrary()[0].title, 'My renamed ANP fishbone', 'refused rename keeps old title');
+  store.clear(); t.startFreshLibrary();
+}
+
+
+// ---- ChatGPT-audit batch: M1-M4, S2, S3, S7, duplicate Next ----
+{
+  // M1: exclude-notes excludes ALL notes (general + evidence), default excluded
+  const d = t.buildExample('problem');
+  d.note = 'GENERAL-CONFIDENTIAL-XYZ';
+  d.bones[0].causes[0].evidence = 'EVIDENCE-CONFIDENTIAL-XYZ';
+  const excluded = t.buildAiPrompt(d, true);
+  assert.ok(!excluded.includes('GENERAL-CONFIDENTIAL-XYZ'), 'M1 general note excluded');
+  assert.ok(!excluded.includes('EVIDENCE-CONFIDENTIAL-XYZ'), 'M1 evidence note excluded');
+  const byDefault = t.buildAiPrompt(d);
+  assert.ok(!byDefault.includes('GENERAL-CONFIDENTIAL-XYZ') && !byDefault.includes('EVIDENCE-CONFIDENTIAL-XYZ'),
+    'M1 notes excluded by default');
+  const included = t.buildAiPrompt(d, false);
+  assert.ok(included.includes('GENERAL-CONFIDENTIAL-XYZ'), 'M1 opt-in includes general note');
+  assert.ok(included.includes('EVIDENCE-CONFIDENTIAL-XYZ'), 'M1 opt-in includes evidence note');
+  const app = readFileSync(root+'app.js','utf8');
+  assert.ok(app.includes('id="aiExcludeNotes" checked'), 'M1 checkbox ticked by default');
+  assert.ok(app.includes('Exclude <strong>all</strong> my notes'), 'M1 checkbox label says all notes');
+  assert.ok(app.includes('id="aiPromptSummary"') && app.includes('Your notes are <strong>excluded</strong>'),
+    'M1 panel summarises prompt contents');
+}
+{
+  // M2: empty map (all bones N/A, or no bones) is safe, never -Infinity
+  for (const tplId of ['anp','sixm']){
+    const d = diagramFor(T.find(x=>x.id===tplId));
+    d.bones.forEach(b=>{ b.na=true; });
+    assert.equal(t.mapSteps(d).length, 0, 'M2 '+tplId+' no steps when all N/A');
+    const svg = t.buildMapSvg(d);
+    assert.ok(svg.includes('No applicable process areas to display'), 'M2 '+tplId+' empty message in SVG');
+    assert.ok(!/Infinity|NaN/.test(svg), 'M2 '+tplId+' SVG dimensions finite');
+    const dims = svg.match(/width="(\d+)" height="(\d+)"/);
+    assert.ok(dims && +dims[1]>0 && +dims[2]>0, 'M2 '+tplId+' SVG positive dimensions');
+    assert.ok(t.buildMapTxt(d).includes('No applicable process areas to display'), 'M2 '+tplId+' empty txt');
+    assert.ok(t.buildTxt(d).includes('No applicable process areas to display'), 'M2 '+tplId+' list safe');
+    assert.ok(t.buildAiPrompt(d).includes('No applicable process areas to display'), 'M2 '+tplId+' AI prompt safe');
+  }
+  const none = diagramFor(T[0]); none.bones = [];
+  assert.ok(!/Infinity|NaN/.test(t.buildMapSvg(none)), 'M2 no-bones SVG finite');
+  const app = readFileSync(root+'app.js','utf8');
+  assert.ok(app.includes('Map downloads are unavailable until then'), 'M2 downloads hidden when map empty');
+}
+{
+  // M4: user-added bone is an additional area, never a sequence step
+  const d = diagramFor(T[0]);
+  d.bones.push({ key:'custom:test1', name:'My extra category', prompt:'', na:false,
+    causes:[{ id:'cx1', name:'My extra cause', why:'', sub:[], selected:true, star:false, status:'', evidence:'', custom:true }] });
+  const steps = t.mapSteps(d);
+  const extra = steps.find(x=>x.key==='extra:custom:test1');
+  assert.ok(extra && extra.area && extra.additional, 'M4 custom bone is an additional area');
+  assert.equal(steps[steps.length-1], extra, 'M4 additional area after the sequence');
+  assert.equal(steps.filter(x=>!x.area).length, 4, 'M4 ANP still has 4 process steps');
+  const svg = t.buildMapSvg(d), txt = t.buildMapTxt(d);
+  assert.ok(svg.includes('ADDITIONAL AREA TO CHECK'), 'M4 SVG additional-area label');
+  assert.ok(txt.includes('Additional areas to check (not process steps): My extra category'), 'M4 txt additional area');
+  assert.ok(!/^\d+\. Step: .*My extra category/m.test(txt), 'M4 custom bone is not a numbered step');
+  assert.ok(t.buildAiPrompt(d).includes('Additional areas to check (not process steps)'), 'M4 AI prompt additional area');
+  // 6M custom bone stays a plain area (no sequence to break)
+  const six = diagramFor(T.find(x=>x.id==='sixm'));
+  six.bones.push({ key:'custom:test2', name:'Extra area', prompt:'', na:false, causes:[] });
+  const sixExtra = t.mapSteps(six).find(x=>x.key==='extra:custom:test2');
+  assert.ok(sixExtra && !sixExtra.additional, 'M4 6M custom bone remains a plain area');
+  assert.ok(!t.buildMapSvg(six).includes('>Start<'), 'M4 6M still has no Start');
+}
+{
+  // S2/S3 honest stage labels
+  const co = t.mapSteps(diagramFor(T.find(x=>x.id==='coamorphous')));
+  assert.ok(co.some(x=>x.name==='Dissolution testing / performance evaluation (check)'), 'S2 dissolution is evaluation');
+  const tab = t.mapSteps(diagramFor(T.find(x=>x.id==='tablet')));
+  const coating = tab.find(x=>x.key==='tablet:coating');
+  assert.equal(coating.name, 'Optional coating (if used) / finishing', 'S3 coating optional label');
+  assert.ok(!t.mapOutput(diagramFor(T.find(x=>x.id==='tablet')), coating).startsWith('Coated'),
+    'S3 coating output does not assume coated');
+}
+{
+  // S7 README + S1 single Next
+  const readme = readFileSync(root+'README.md','utf8');
+  assert.ok(readme.includes('node tests/validate.mjs'), 'S7 README test command');
+  assert.ok(readme.includes('needs Node.js'), 'S7 README Node requirement');
+  assert.ok(readme.includes('not a validated\nmanufacturing process') || readme.includes('not a validated manufacturing process'),
+    'S7 README map is not a validated process');
+  assert.ok(readme.includes('all your notes are excluded'), 'S7 README AI note exclusion matches checkbox');
+  const app = readFileSync(root+'app.js','utf8');
+  assert.ok(!app.includes('id="nextBtn"'), 'S1 no duplicate inline Next button');
+  assert.ok(!app.includes('id="backBtn"') && !app.includes('id="buildBtn"'), 'S1 no duplicate inline Back/Build buttons');
+  assert.equal((app.match(/id="wizNext"/g)||[]).length, 1, 'S1 exactly one wizard Next (sticky bar)');
+  assert.ok(app.includes('Next: your situation') && app.includes('Next: possible causes'), 'S1 sticky Next labels stay descriptive');
+}
+{
+  // M3: delete storage failure is reported, item remains, queue cleans up
+  store.clear(); t.startFreshLibrary();
+  const d = t.buildExample('goal'); t.setDiagram(d);
+  assert.equal(t.saveDiagram(), '', 'M3 save before delete-failure test');
+  const id = t.getDiagram().id;
+  sandbox.failStorage = true;
+  t.queueDelete(id);
+  await new Promise(r=>setTimeout(r,500));
+  sandbox.failStorage = false;
+  assert.equal(t.loadLibrary().length, 1, 'M3 item remains after failed delete');
+  assert.ok(t.getDeleteError().includes('Could not delete'), 'M3 delete failure reported: '+t.getDeleteError());
+  assert.ok(t.getDeleteError().includes('still saved'), 'M3 error says fishbone still saved');
+  // queue is clean: a later delete works normally
+  t.queueDelete(id);
+  await new Promise(r=>setTimeout(r,500));
+  assert.equal(t.loadLibrary().length, 0, 'M3 delete works after failure clears');
+  assert.equal(t.getDeleteError(), '', 'M3 delete error cleared on new attempt');
   store.clear(); t.startFreshLibrary();
 }
 
