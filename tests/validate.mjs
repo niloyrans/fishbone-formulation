@@ -23,7 +23,7 @@ vm.createContext(sandbox);
 vm.runInContext(readFileSync(root+'data.js','utf8'), sandbox);
 const appSrc = readFileSync(root+'app.js','utf8') +
   '\n;globalThis.__t={buildSvg,buildTxt,buildExample,keywordProposal,solutionWarning,saveDiagram,loadLibrary,duplicateDiagram,queueDelete,starredCauses,selectedCauses,' +
-  'buildMapSvg,buildMapTxt,mapSteps,mapOutput,setMapOutput,mapIsSequential,buildAiPrompt,startFreshLibrary,exampleCopy,isValidLibraryEntry,' +
+  'buildMapSvg,buildMapTxt,renameDiagram,mapSteps,mapOutput,setMapOutput,mapIsSequential,buildAiPrompt,startFreshLibrary,exampleCopy,isValidLibraryEntry,' +
   'getLibraryError:()=>libraryError,getView:()=>view,' +
   'setDiagram:d=>{diagram=d;},getDiagram:()=>diagram,setWizard:w=>{wizard=w;},freshWizard,templateById};';
 vm.runInContext(appSrc, sandbox);
@@ -352,6 +352,39 @@ for (const tpl of T){
   assert.ok(!app.includes('onchange=()=>renderResult'), 'M1 no onchange full re-render');
   assert.ok(app.includes('id="saveStatus"') && app.includes('class="saveerror" role="alert"'), 'M2 error in save bar');
   assert.ok(app.includes('id="enlargeTop"'), 'M6 enlarge above picture');
+}
+
+// ---- phone visual fix: rename discoverable, calm map, padded boxes ----
+{
+  const app = readFileSync(root+'app.js','utf8');
+  assert.ok(app.includes('✎ Rename — title for your saved list'), 'Done screen has visible Rename label');
+  assert.ok(app.includes('data-rename=') && app.includes('✎ Rename</button>'), 'saved list has Rename button');
+  assert.ok(app.includes('Swipe sideways to see the whole map'), 'map swipe hint present');
+  for (const rainbow of ['#e11d48','#d97706','#7c3aed','#c026d3','#4f46e5'])
+    assert.ok(!app.includes(rainbow), 'rainbow colour gone: '+rainbow);
+  const svg = t.buildMapSvg(t.buildExample('goal'));
+  assert.ok(svg.includes('• '), 'map causes have bullets');
+  // long head wraps inside the SVG instead of running off the edge
+  const long = t.buildExample('goal');
+  long.head = 'A very long head about amorphous nanoparticle particle size after redispersion and drying stability';
+  const lsvg = t.buildMapSvg(long);
+  const width = +lsvg.match(/width="(\d+)"/)[1];
+  const titleTexts = [...lsvg.matchAll(/<text x="28" y="\d+"[^>]*font-size="17"[^>]*>([^<]*)<\/text>/g)].map(m=>m[1]);
+  assert.ok(titleTexts.length>=2, 'long map title wraps to 2+ lines');
+  assert.ok(titleTexts.every(x=>28+x.length*10<=width), 'wrapped title fits map width');
+  // rename from saved list: explicit, preserves the fishbone
+  store.clear(); t.startFreshLibrary();
+  const d = t.buildExample('goal'); t.setDiagram(d);
+  assert.equal(t.saveDiagram(), '', 'save before rename');
+  const id = t.getDiagram().id;
+  assert.equal(t.renameDiagram(id,'  My renamed ANP fishbone  '), '', 'rename ok');
+  const lib = t.loadLibrary();
+  assert.equal(lib.length, 1, 'rename keeps one saved fishbone');
+  assert.equal(lib[0].title, 'My renamed ANP fishbone', 'rename trims and stores title');
+  assert.equal(lib[0].head, d.head, 'rename does not change head/causes');
+  assert.ok(t.renameDiagram(id,'   ').includes('Write a name'), 'empty rename refused');
+  assert.equal(t.loadLibrary()[0].title, 'My renamed ANP fishbone', 'refused rename keeps old title');
+  store.clear(); t.startFreshLibrary();
 }
 
 console.log('All Fishbone validation checks passed: 8 templates, 46 bones, 196 causes.');

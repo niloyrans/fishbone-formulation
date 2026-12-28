@@ -6,7 +6,9 @@
    service themselves, so only what they paste goes to that service. */
 const TEMPLATES = window.FISHBONE_TEMPLATES;
 const LS_KEY = 'fishbone-formulation:v1';
-const BONE_COLORS = ['#0f766e','#4f46e5','#e11d48','#d97706','#16a34a','#7c3aed','#0284c7','#c026d3'];
+// One calm teal family (shades, not a rainbow) — bones/steps stay
+// distinguishable by position and label, not by clashing hues.
+const BONE_COLORS = ['#0b5e57','#0f766e','#147d8a','#0e7490','#1b7f6e','#256d85','#12836f','#155e63'];
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
@@ -19,6 +21,7 @@ let wizard = freshWizard();
 let diagram = null;          // current result diagram (unsaved draft or opened saved)
 let savedSnapshot = '';
 let confirmDeleteId = null;
+let renameId = null, renameError = '';
 let deleteQueue = [];
 let deletingId = null;
 let keywordDismissedFor = '';
@@ -411,66 +414,104 @@ function buildMapTxt(d){
   });
   return L.join('\n');
 }
+function wrapBalanced(text, maxChars, maxLines){
+  const lines=wrapText(text,maxChars,maxLines);
+  // Avoid an orphan last line (one short word alone): pull the previous
+  // line's last word down so the two lines look even.
+  if(lines.length>1){
+    const last=lines[lines.length-1], prev=lines[lines.length-2];
+    if(!last.includes(' ') && last.length<=12 && prev.split(' ').length>2){
+      const words=prev.split(' '); const moved=words.pop();
+      if((moved+' '+last).length<=maxChars){ lines[lines.length-2]=words.join(' '); lines[lines.length-1]=moved+' '+last; }
+    }
+  }
+  return lines;
+}
 function buildMapSvg(d){
   const steps=mapSteps(d), sequential=mapIsSequential(d);
-  const colW=258, left=100, right=115;
-  const width=Math.max(900,left+steps.length*colW+right+(steps.some(st=>st.area)?90:0));
-  const inputLines=steps.map(step=>{
-    if(!step.causes.length) return ['(none chosen)'];
-    return step.causes.flatMap(({cause})=>wrapText((cause.star?'★ ':'')+cause.name,24,3));
-  });
-  const maxIn=Math.max(1,...inputLines.map(l=>l.length));
-  const outY=86, stepY=216, inY=306;
-  const height=inY+28+maxIn*18+64;
+  const colW=292, left=96, right=104;
+  const width=Math.max(920,left+steps.length*colW+right+(steps.some(st=>st.area)?84:0));
+  const boxX=i=>left+i*colW+(steps[i].area?84:0)+14, boxW=colW-28, pad=18;
+  // Causes grouped per step so each gets its own bullet + divider + spacing,
+  // instead of one cramped wall of text filling the box edge to edge.
+  const causeGroups=steps.map(step=>step.causes.length
+    ? step.causes.map(({cause})=>wrapBalanced((cause.star?'★ ':'')+cause.name,27,3))
+    : [['(none chosen)']]);
+  const groupH=g=>g.reduce((n,lines)=>n+lines.length*19+11,0)-11;
+  const maxInH=Math.max(...causeGroups.map(groupH));
+  // Title and subtitle wrap to the map width (long heads were cut off).
+  const titleLines=wrapText((sequential?'Process map':'Areas to check — not a sequence')+' — '+d.head,
+    Math.min(46,Math.floor((width-56)/10)),4);
+  const subLines=wrapText(sequential
+    ?'Read left to right. Middle box = STEP you do. Box below = possible causes acting here. Box above = OUTPUT you get and can check.'
+    :'These areas do not happen in order. Middle box = AREA to check. Box below = POSSIBLE CAUSES. Box above = what to CHECK.',
+    Math.min(58,Math.floor((width-56)/8)),4);
+  const titleY=36, subY=titleY+titleLines.length*22+8;
+  const outY=subY+subLines.length*19+16, outH=66;
+  const stepY=outY+outH+52, stepH=76;
+  const inY=stepY+stepH+30, inH=40+maxInH+16;
+  const height=inY+inH+44;
   let s=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${sequential?'Process map':'Areas to check'}: ${esc(d.head)}">`;
   s+=`<rect width="${width}" height="${height}" fill="#ffffff"/>`;
-  s+=`<text x="28" y="34" font-family="system-ui,sans-serif" font-size="17" font-weight="700" fill="#17323b">${sequential?'Process map':'Areas to check — not a sequence'} — ${esc(d.head)}</text>`;
-  s+=`<text x="28" y="58" font-family="system-ui,sans-serif" font-size="14.5" fill="#17323b">${sequential
-    ?'Read left to right. Middle box = STEP you do. Box below = possible causes acting here. Box above = OUTPUT you get and can check.'
-    :'These areas do not happen in order. Middle box = AREA to check. Box below = POSSIBLE CAUSES. Box above = what to CHECK.'}</text>`;
+  titleLines.forEach((ln,li)=>{
+    s+=`<text x="28" y="${titleY+li*22}" font-family="system-ui,sans-serif" font-size="17" font-weight="700" fill="#17323b">${esc(ln)}</text>`;
+  });
+  subLines.forEach((ln,li)=>{
+    s+=`<text x="28" y="${subY+li*19}" font-family="system-ui,sans-serif" font-size="14.5" fill="#41565f">${esc(ln)}</text>`;
+  });
   if(sequential){
-    s+=`<rect x="14" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="46" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Start</text>`;
+    const midY=stepY+stepH/2;
+    s+=`<rect x="12" y="${midY-19}" width="66" height="38" rx="19" fill="#cdeae4"/><text x="45" y="${midY+5}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#0b5e57" text-anchor="middle">Start</text>`;
     const seqCount=steps.filter(st=>!st.area).length;
-    const stopX=left+seqCount*colW+8;
-    s+=`<rect x="${stopX}" y="${stepY}" width="64" height="38" rx="19" fill="#99d5cf"/><text x="${stopX+32}" y="${stepY+24}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#17323b" text-anchor="middle">Stop</text>`;
+    const stopX=left+seqCount*colW+10;
+    s+=`<rect x="${stopX}" y="${midY-19}" width="66" height="38" rx="19" fill="#cdeae4"/><text x="${stopX+33}" y="${midY+5}" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#0b5e57" text-anchor="middle">Stop</text>`;
   }
   steps.forEach((step,i)=>{
-    const x=left+i*colW+(step.area?90:0), color=BONE_COLORS[step.bones[0].bi%BONE_COLORS.length];
-    const cx=x+colW/2-10;
+    const x=boxX(i), color=BONE_COLORS[step.bones[0].bi%BONE_COLORS.length];
+    const cx=x+boxW/2, midY=stepY+stepH/2;
     if(sequential && !step.area){
-      const prevX=i===0?78:left+(i-1)*colW+colW-28;
-      s+=`<line x1="${prevX}" y1="${stepY+19}" x2="${x+2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${x+2},${stepY+13} ${x+2},${stepY+25} ${x+12},${stepY+19}" fill="#17323b"/>`;
+      const prevX=i===0?78:boxX(i-1)+boxW;
+      s+=`<line x1="${prevX+2}" y1="${midY}" x2="${x-12}" y2="${midY}" stroke="#0b5e57" stroke-width="2"/><polygon points="${x-12},${midY-6} ${x-12},${midY+6} ${x-1},${midY}" fill="#0b5e57"/>`;
       const seqSteps=steps.filter(st=>!st.area);
       if(step===seqSteps[seqSteps.length-1]){
-        const stopX=left+seqSteps.length*colW+8;
-        // Stop sits after the last process step; area boxes follow it.
-        s+=`<line x1="${x+colW-28}" y1="${stepY+19}" x2="${stopX-2}" y2="${stepY+19}" stroke="#17323b" stroke-width="2"/><polygon points="${stopX-2},${stepY+13} ${stopX-2},${stepY+25} ${stopX+8},${stepY+19}" fill="#17323b"/>`;
+        const stopX=left+seqSteps.length*colW+10;
+        s+=`<line x1="${x+boxW+2}" y1="${midY}" x2="${stopX-12}" y2="${midY}" stroke="#0b5e57" stroke-width="2"/><polygon points="${stopX-12},${midY-6} ${stopX-12},${midY+6} ${stopX-1},${midY}" fill="#0b5e57"/>`;
       }
     }
-    // output / check box above
-    s+=`<rect x="${x+18}" y="${outY+14}" width="${colW-56}" height="52" rx="8" fill="#e0f2f1" stroke="${color}"/>`;
-    s+=`<text x="${x+28}" y="${outY+30}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${sequential&&!step.area?'OUTPUT':'CHECK'}</text>`;
-    wrapText(mapOutput(d,step),22,2).forEach((ln,li)=>{
-      s+=`<text x="${cx}" y="${outY+48+li*15}" font-family="system-ui,sans-serif" font-size="14" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
+    // output / check box above — padded, text never touches the border
+    s+=`<rect x="${x}" y="${outY}" width="${boxW}" height="${outH}" rx="10" fill="#e7f4f1" stroke="${color}" stroke-width="1.4"/>`;
+    s+=`<text x="${x+pad}" y="${outY+20}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="${color}">${sequential&&!step.area?'OUTPUT':'CHECK'}</text>`;
+    const outLines=wrapBalanced(mapOutput(d,step),26,2);
+    outLines.forEach((ln,li)=>{
+      s+=`<text x="${cx}" y="${outY+outH-14-(outLines.length-1-li)*17}" font-family="system-ui,sans-serif" font-size="14" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
     });
-    s+=`<line x1="${cx}" y1="${stepY}" x2="${cx}" y2="${outY+66}" stroke="${color}" stroke-width="1.6"/>`;
+    s+=`<line x1="${cx}" y1="${outY+outH}" x2="${cx}" y2="${stepY}" stroke="${color}" stroke-width="1.6"/>`;
     // step / area box
-    s+=`<rect x="${x+18}" y="${stepY}" width="${colW-56}" height="72" rx="8" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
-    s+=`<text x="${x+28}" y="${stepY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${step.area?'AREA TO CHECK':(sequential?'STEP '+(steps.filter((st,j)=>!st.area&&j<=i).length):'AREA')}</text>`;
-    const nameLines=wrapText(step.name,22,3);
+    s+=`<rect x="${x}" y="${stepY}" width="${boxW}" height="${stepH}" rx="10" fill="#ffffff" stroke="${color}" stroke-width="2.4"/>`;
+    s+=`<text x="${x+pad}" y="${stepY+20}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" letter-spacing="1" fill="${color}">${step.area?'AREA TO CHECK':(sequential?'STEP '+(steps.filter((st,j)=>!st.area&&j<=i).length):'AREA')}</text>`;
+    const nameLines=wrapBalanced(step.name,26,3);
     nameLines.forEach((ln,li)=>{
-      const y=stepY+(nameLines.length>2?36:44)+li*14-(nameLines.length>2?0:(nameLines.length-1)*7);
+      const y=stepY+stepH-14-(nameLines.length-1-li)*16;
       s+=`<text x="${cx}" y="${y}" font-family="system-ui,sans-serif" font-size="14.5" font-weight="700" fill="#17323b" text-anchor="middle">${esc(ln)}</text>`;
     });
-    // inputs / possible causes box below
-    const inH=28+inputLines[i].length*18;
-    s+=`<rect x="${x+18}" y="${inY}" width="${colW-56}" height="${inH}" rx="8" fill="#f4f8f9" stroke="${color}"/>`;
-    s+=`<text x="${x+28}" y="${inY+17}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">Possible causes acting here</text>`;
-    inputLines[i].forEach((ln,li)=>{
-      s+=`<text x="${x+28}" y="${inY+38+li*18}" font-family="system-ui,sans-serif" font-size="13.5" fill="#17323b">${esc(ln)}</text>`;
+    // possible-causes box below: bullet per cause, divider between causes
+    s+=`<rect x="${x}" y="${inY}" width="${boxW}" height="${inH}" rx="10" fill="#f7fbfb" stroke="${color}" stroke-width="1.4"/>`;
+    s+=`<text x="${x+pad}" y="${inY+22}" font-family="system-ui,sans-serif" font-size="11" font-weight="700" letter-spacing="0.5" fill="${color}">Possible causes acting here</text>`;
+    s+=`<line x1="${x+pad}" y1="${inY+30}" x2="${x+boxW-pad}" y2="${inY+30}" stroke="#d7e3e0" stroke-width="1"/>`;
+    let cy=inY+52;
+    causeGroups[i].forEach((lines,gi)=>{
+      if(gi>0){
+        s+=`<line x1="${x+pad}" y1="${cy-14}" x2="${x+boxW-pad}" y2="${cy-14}" stroke="#e3edeb" stroke-width="1"/>`;
+      }
+      lines.forEach((ln,li)=>{
+        const bullet=li===0?'• ':'';
+        s+=`<text x="${x+pad+(li===0?0:13)}" y="${cy}" font-family="system-ui,sans-serif" font-size="13.5" fill="#17323b">${esc(bullet+ln)}</text>`;
+        cy+=19;
+      });
+      cy+=11;
     });
   });
-  s+=`<text x="28" y="${height-24}" font-family="system-ui,sans-serif" font-size="13.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first. Fishbone brainstorms causes; this map shows where each cause acts.</text>`;
+  s+=`<text x="28" y="${height-18}" font-family="system-ui,sans-serif" font-size="13.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first. Fishbone brainstorms causes; this map shows where each cause acts.</text>`;
   s+='</svg>';
   return s;
 }
@@ -681,6 +722,20 @@ function duplicateDiagram(id){
   diagram=copy; savedSnapshot='__unsaved__'; saveError=''; pngError='';
   view='result'; render();
 }
+function renameDiagram(id,title){
+  // Renaming from the saved list is an explicit action ("Save name") —
+  // still no autosave, and blocked while the library is damaged.
+  loadLibrary();
+  if(libraryError) return libraryError;
+  const clean=String(title||'').trim().slice(0,200);
+  if(!clean) return 'Write a name first.';
+  const lib=loadLibrary();
+  const entry=lib.find(x=>x.id===id);
+  if(!entry) return 'That fishbone is no longer in your saved list.';
+  entry.title=clean; entry.titleManual=true; entry.updatedAt=new Date().toISOString();
+  try{ storeLibrary(lib); }catch(e){ return 'Could not save the new name in this browser.'; }
+  return '';
+}
 function queueDelete(id){
   loadLibrary();
   if(libraryError){ render(); return; }
@@ -861,12 +916,21 @@ function renderLibrary(){
     const sel=selectedCauses(d).length, stars=starredCauses(d).length;
     const when=d.updatedAt?new Date(d.updatedAt).toLocaleString([], {day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
     const pending=deletingId===d.id||deleteQueue.includes(d.id);
-    h+=`<div class="card libcard" style="margin:10px 0"><div>
-      <div class="big">${esc(d.title||d.head)}</div>
-      ${d.title&&d.title!==d.head?`<div class="note">${esc(d.head)}</div>`:''}
+    h+=`<div class="card libcard" style="margin:10px 0"><div class="libmain">
+      ${renameId===d.id
+        ? `<label for="renameInput">✎ Rename this fishbone</label>
+           <textarea id="renameInput" rows="2" maxlength="200">${esc(d.title||d.head)}</textarea>
+           ${renameError?`<p class="saveerror" role="alert">${esc(renameError)}</p>`:''}
+           <div class="row" style="margin:8px 0 0">
+             <button type="button" class="btn" data-savename="${d.id}">Save name</button>
+             <button type="button" class="btn plain" data-cancelrename="1">Cancel</button>
+           </div>`
+        : `<div class="big">${esc(d.title||d.head)}</div>
+           ${d.title&&d.title!==d.head?`<div class="note">${esc(d.head)}</div>`:''}`}
       <div class="meta">${esc(d.formulation)} · ${sel} causes chosen · ★ ${stars} · edited ${esc(when)}</div></div>
       <div class="row" style="margin:0">
       <button type="button" class="btn ghost" data-open="${d.id}" ${pending?'disabled':''}>Open</button>
+      <button type="button" class="btn plain" data-rename="${d.id}" ${pending?'disabled':''} aria-label="Rename ${esc(d.title||d.head)}">✎ Rename</button>
       <button type="button" class="btn plain" data-duplicate="${d.id}" ${pending?'disabled':''} title="Opens an unsaved copy — tap Save to keep it">Duplicate</button>
       ${confirmDeleteId===d.id
         ? `<button type="button" class="btn danger" data-confirmdelete="${d.id}">Yes, delete</button>
@@ -992,6 +1056,17 @@ function bindHome(){
     if(d){ diagram=ensureBoneKeys(clone(d)); markClean(); view='result'; render(); }
   });
   app.querySelectorAll('[data-duplicate]').forEach(b=>b.onclick=()=>duplicateDiagram(b.dataset.duplicate));
+  app.querySelectorAll('[data-rename]').forEach(b=>b.onclick=()=>{
+    renameId=b.dataset.rename; renameError=''; render();
+    const el=$('#renameInput'); if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); }
+  });
+  app.querySelectorAll('[data-cancelrename]').forEach(b=>b.onclick=()=>{ renameId=null; renameError=''; render(); });
+  app.querySelectorAll('[data-savename]').forEach(b=>b.onclick=()=>{
+    const el=$('#renameInput');
+    renameError=renameDiagram(b.dataset.savename, el?el.value:'');
+    if(!renameError) renameId=null;
+    render();
+  });
   app.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{ confirmDeleteId=b.dataset.delete; render(); });
   app.querySelectorAll('[data-keepdelete]').forEach(b=>b.onclick=()=>{ confirmDeleteId=null; render(); });
   app.querySelectorAll('[data-confirmdelete]').forEach(b=>b.onclick=()=>queueDelete(b.dataset.confirmdelete));
@@ -1028,8 +1103,10 @@ function renderResult(){
   let h=`<div class="row" style="justify-content:space-between">
     <button class="btn plain" id="allBtn" type="button">← All fishbones</button>
     <span class="meta" role="status" id="topStatus">${status}</span></div>
-  <label for="titleInput">Title (for your saved list)</label>
-  <input type="text" id="titleInput" class="titleinput" maxlength="200" value="${esc(d.title)}">
+  <label for="titleInput">✎ Rename — title for your saved list</label>
+  <textarea id="titleInput" class="titleinput" rows="2" maxlength="200"
+    aria-describedby="renameHint">${esc(d.title)}</textarea>
+  <p class="note" id="renameHint" style="margin:4px 0 0">Tap the title above to rename this fishbone. The new name is kept only when you tap Save.</p>
   <p class="meta">${esc(d.formulation)} · ${d.mode==='goal'?'I have a goal':'Something went wrong'} · ${sel.length} causes chosen</p>
   <div class="done"><h2 style="margin-top:0">✓ Done — your fishbone is ready</h2>
   <p>You do not need to add anything else. Download the picture or list — downloading works without saving.</p>
@@ -1080,7 +1157,7 @@ function renderResult(){
   <p class="note">${mapIsSequential(d)
     ?'Read left to right: middle box is the step you do, box below is possible causes acting here, box above is output you get and can check. Material bones are grouped into preparation steps; alternative processes are one step labelled OR. It uses your fishbone — nothing extra to fill.'
     :'These areas do not happen in order, so there is no Start/Stop sequence. Middle box is an area to check, box below is possible causes, box above is what to check. It uses your fishbone — nothing extra to fill.'}</p>
-  ${showMap?`<div class="picwrap">${buildMapSvg(d)}</div>
+  ${showMap?`<p class="swipehint">↔ Swipe sideways to see the whole map — or download the map picture below.</p><div class="picwrap mapwrap">${buildMapSvg(d)}</div>
   <div class="row">
     <button class="btn plain" id="dlMapPng" type="button">Download map picture (PNG)</button>
     <button class="btn plain" id="dlMapSvg" type="button">Map for editing (SVG)</button>
@@ -1341,7 +1418,7 @@ function renderExample(){
   <p class="note">Stars mean “look here first”, not “proven”.</p></div>
   <section class="panel"><h2>Same example as process map</h2>
   <p class="note">Read left to right: middle box is the step you do, box below is possible causes acting here, box above is output you get and can check.</p>
-  <div class="picwrap">${buildMapSvg(d)}</div></section>
+  <p class="swipehint">↔ Swipe sideways to see the whole map.</p><div class="picwrap mapwrap">${buildMapSvg(d)}</div></section>
   <div class="row"><button class="btn" id="useExample" type="button">Use this example as my starting point</button></div>
   <p class="note">This creates an editable copy with the example's note and evidence cleared — your fishbone starts with your own facts. Nothing is saved unless you tap Save.</p>`;
   $('#backHome').onclick=()=>{ view='home'; render(); };
