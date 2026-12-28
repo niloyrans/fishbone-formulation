@@ -815,8 +815,12 @@ function renderHome(){
     const ideas=wizard.mode==='goal'?tpl.goalIdeas:tpl.problemIdeas;
     const proposal=keywordProposal(wizard.head);
     h+=`<h2>${wizard.mode==='goal'?'What result do you want?':'What problem happened?'}</h2>
-    <p class="lede">One sentence becomes the head of the fish. Tap an idea, or write your own.</p>`;
-    if(ideas.length) h+='<div class="chips">'+ideas.map(i=>`<button type="button" class="chip" data-idea="${esc(i)}">${esc(i)}</button>`).join('')+'</div>';
+    <p class="lede">One sentence becomes the head of the fish. Tap an idea, or write your own.
+    The selected idea turns dark teal with <strong>✓ Selected</strong>. Tap it again to unselect.</p>`;
+    if(ideas.length) h+='<div class="chips">'+ideas.map(i=>{
+      const sel=wizard.head.trim()===i;
+      return `<button type="button" class="chip ${sel?'sel':''}" data-idea="${esc(i)}" aria-pressed="${sel}">${sel?'✓ ':''}${esc(i)}${sel?' <span class="selbadge">Selected</span>':''}</button>`;
+    }).join('')+'</div>';
     h+=`<label for="headInput">Your head (tap an idea above, or type — you can edit the words)</label>
     <textarea id="headInput" rows="2" maxlength="500" placeholder="${esc(ideas[0]||'Write your result or problem in one sentence')}">${esc(wizard.head)}</textarea>`;
     if(solutionWarning(wizard.head))
@@ -973,7 +977,10 @@ function bindHome(){
     }
     render();
   });
-  app.querySelectorAll('[data-idea]').forEach(b=>b.onclick=()=>{ wizard.head=b.dataset.idea; wizard.error=''; render(); });
+  app.querySelectorAll('[data-idea]').forEach(b=>b.onclick=()=>{
+    wizard.head=wizard.head.trim()===b.dataset.idea?'':b.dataset.idea;
+    wizard.error=''; render();
+  });
   const headInput=$('#headInput');
   if(headInput){
     let t; headInput.oninput=()=>{ wizard.head=headInput.value; clearTimeout(t);

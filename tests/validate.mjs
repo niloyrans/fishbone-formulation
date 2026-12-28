@@ -360,6 +360,8 @@ for (const tpl of T){
   assert.ok(app.includes('✎ Rename — title for your saved list'), 'Done screen has visible Rename label');
   assert.ok(app.includes('data-rename=') && app.includes('✎ Rename</button>'), 'saved list has Rename button');
   assert.ok(app.includes('Swipe sideways to see the whole map'), 'map swipe hint present');
+  assert.ok(app.includes('selbadge') && app.includes('✓ Selected'), 'selected idea chip is obvious');
+  assert.ok(app.includes('aria-pressed="${sel}"'), 'selected idea chip aria-pressed');
   for (const rainbow of ['#e11d48','#d97706','#7c3aed','#c026d3','#4f46e5'])
     assert.ok(!app.includes(rainbow), 'rainbow colour gone: '+rainbow);
   const svg = t.buildMapSvg(t.buildExample('goal'));

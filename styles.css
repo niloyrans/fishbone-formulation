@@ -20,11 +20,13 @@ button{font:inherit}button:focus-visible,input:focus-visible,textarea:focus-visi
 .steps button.on{background:var(--teal);color:#fff;border-color:var(--teal);font-weight:700}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-align:left;width:100%}
-button.card{cursor:pointer}button.card.sel{border:2px solid var(--teal);box-shadow:0 0 0 3px #ccfbf1}
+button.card{cursor:pointer}button.card.sel{border:3px solid var(--teal-d);background:#e6f4f1;box-shadow:0 0 0 3px #99d5cf}
 .card .big{font-size:1.15rem;font-weight:700}.card p{color:var(--muted);margin:.3em 0}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-.chip{border:1px solid var(--teal);color:var(--teal-d);background:#ecfdf5;border-radius:999px;padding:7px 13px;cursor:pointer}
-.chip:hover{background:#d1fae5}
+.chip{border:1.5px solid #b9cdc9;color:var(--ink);background:#fff;border-radius:999px;padding:9px 15px;cursor:pointer;text-align:left}
+.chip:hover{border-color:var(--teal);background:#f0faf8}
+.chip.sel{background:var(--teal);color:#fff;border:2.5px solid var(--teal-d);font-weight:700;box-shadow:0 0 0 3px #99d5cf}
+.chip .selbadge{background:#fff;color:var(--teal-d);border-radius:999px;padding:1px 8px;font-size:.8em;font-weight:800;margin-left:6px;white-space:nowrap}
 label{display:block;font-weight:600;margin:14px 0 5px}
 textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;background:#fff}
 .warn{background:var(--amber-bg);border:1px solid #f2d49b;color:#7c4a03;border-radius:12px;padding:12px 14px;margin:12px 0}
