@@ -1,5 +1,5 @@
 // Fishbone templates — starting ideas, not proof. Verify with your own lab data.
-// 8 templates, 46 bones, 196 suggested causes.
+// 9 templates, 51 bones, 235 suggested causes.
 window.FISHBONE_TEMPLATES = [
  {
   "id": "anp",
@@ -326,6 +326,410 @@ window.FISHBONE_TEMPLATES = [
       "sub": [
        "Extraction / dissolution of sample",
        "Calibration / recovery check"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "anp-advanced",
+  "name": "ANP advanced — microfluidic + TFF",
+  "short": "ANP advanced",
+  "desc": "For microfluidic/TFF labs: material, formulation, mixing, TFF and drying/measurement causes for amorphous nanoparticles. Suggestions to check, not proof.",
+  "goalIdeas": [
+   "Particle size and PDI after redispersion within my target (add number + method)",
+   "High drug loading with good recovery after TFF",
+   "Particles stay amorphous (no crystals detected) after drying",
+   "Redisperses to original size after drying and storage",
+   "Good yield after TFF purification and concentration",
+   "Particle size repeats well between batches"
+  ],
+  "problemIdeas": [
+   "Particles grow after TFF purification",
+   "Crystals appear during drying or storage",
+   "Recovery / yield after TFF is low",
+   "Microfluidic channel keeps clogging",
+   "Particle size changes when the sample is diluted for measurement",
+   "Dried powder will not redisperse to nano size"
+  ],
+  "bones": [
+   {
+    "name": "Material attributes (CMAs)",
+    "prompt": "What about the starting materials themselves could change the result?",
+    "causes": [
+     {
+      "name": "Drug glass/melting behaviour and crystallisation tendency (Tg/Tm)",
+      "why": "A low glass transition (Tg), low melting point (Tm) or fast-crystallising drug is harder to keep amorphous through mixing, TFF and drying.",
+      "sub": [
+       "Pure-drug Tg and Tm",
+       "Time to crystallise in suspension"
+      ]
+     },
+     {
+      "name": "Polymer type, molecular weight and Tg",
+      "why": "Polymer protects particles from joining and crystallising; type, molecular weight and its own Tg change viscosity, surface coverage and stability.",
+      "sub": [
+       "Polymer grade / MW",
+       "Polymer Tg",
+       "Viscosity of feed solution"
+      ]
+     },
+     {
+      "name": "Surfactant type, HLB and CMC",
+      "why": "Surfactant can stabilise the new surface, but too little may not cover it and too much can form micelles that dissolve drug. HLB/CMC help compare surfactants, they do not pick one for you.",
+      "sub": [
+       "HLB value",
+       "Concentration vs CMC",
+       "Micelle formation"
+      ]
+     },
+     {
+      "name": "Cryoprotectant (sugar) type",
+      "why": "Sugar can protect particles during freezing/drying and help redispersion; the wrong sugar or amount can also leave a sticky, slow-dissolving cake.",
+      "sub": [
+       "Sucrose / trehalose / other",
+       "Cake appearance",
+       "Redispersion after drying"
+      ]
+     },
+     {
+      "name": "Solvent and antisolvent pair",
+      "why": "Precipitation needs drug dissolved in the solvent and almost insoluble in the antisolvent; the pair also sets how much solvent TFF must remove.",
+      "sub": [
+       "Solubility in each liquid",
+       "Miscibility of the pair",
+       "Residual solvent risk"
+      ]
+     },
+     {
+      "name": "TFF membrane material and pore size (MWCO)",
+      "why": "Membrane material and cut-off (MWCO/pore size) decide what passes through: solvent and free polymer/surfactant should pass, particles should stay.",
+      "sub": [
+       "Membrane material",
+       "MWCO / pore size",
+       "Drug or polymer in permeate"
+      ]
+     },
+     {
+      "name": "Drug solubility gap, pKa and purity / lot",
+      "why": "A small solubility gap gives weak precipitation; pKa makes solubility pH-sensitive; impurities or a new lot can seed crystals and change batches.",
+      "sub": [
+       "Solubility gap",
+       "pKa vs process pH",
+       "Supplier / lot / water content"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Formulation variables",
+    "prompt": "What about the recipe amounts and ratios could change the result?",
+    "causes": [
+     {
+      "name": "Drug concentration in feed",
+      "why": "Higher drug concentration can raise loading and throughput, but also supersaturation, viscosity and the chance of growth or clogging.",
+      "sub": [
+       "mg/mL in solvent stream",
+       "Viscosity",
+       "Clogging frequency"
+      ]
+     },
+     {
+      "name": "Drug : polymer ratio",
+      "why": "Central trade-off: more polymer often means smaller, stabler particles but lower drug loading; too much can raise viscosity.",
+      "sub": [
+       "Ratio by mass",
+       "Loading achieved",
+       "Particle size at each ratio"
+      ]
+     },
+     {
+      "name": "Drug : surfactant ratio",
+      "why": "Too little surfactant may leave surface uncovered; too much can form micelles, change size measurement and add purification burden.",
+      "sub": [
+       "Ratio by mass",
+       "Free surfactant after TFF",
+       "Size vs ratio"
+      ]
+     },
+     {
+      "name": "pH and ionic strength",
+      "why": "pH and salt can change drug solubility, surface charge and polymer behaviour, so size and stability can shift during mixing and TFF.",
+      "sub": [
+       "pH of each stream",
+       "Salt / buffer strength",
+       "Zeta potential"
+      ]
+     },
+     {
+      "name": "Sugar : ANP ratio",
+      "why": "Too little sugar may not protect during drying; too much dilutes drug loading and can slow redispersion.",
+      "sub": [
+       "Ratio by mass",
+       "Loading after drying",
+       "Redispersion time"
+      ]
+     },
+     {
+      "name": "Solvent : antisolvent ratio in feed",
+      "why": "This ratio sets final solvent content and supersaturation at mixing, which can change size, PDI and how much solvent TFF must remove.",
+      "sub": [
+       "Ratio at mixer",
+       "Final solvent %",
+       "Size vs ratio"
+      ]
+     },
+     {
+      "name": "Total solids concentration",
+      "why": "More total solids can help yield and drying, but thicker suspensions can foul the channel/membrane and aggregate more easily.",
+      "sub": [
+       "Total mg/mL",
+       "Viscosity",
+       "Fouling / flux decay"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Microfluidic mixing (CPPs)",
+    "prompt": "What about how the streams mix could change the result?",
+    "causes": [
+     {
+      "name": "Total flow rate (TFR)",
+      "why": "Faster total flow usually means faster, more uniform mixing, but also higher pressure and less time before the next step; the effect depends on your mixer.",
+      "sub": [
+       "TFR setting",
+       "Pressure at mixer",
+       "Size vs TFR"
+      ]
+     },
+     {
+      "name": "Flow rate ratio (FRR)",
+      "why": "The ratio of antisolvent to solvent stream sets dilution and supersaturation at the mixing point, so it can strongly change size and PDI.",
+      "sub": [
+       "FRR setting",
+       "Final solvent %",
+       "Size vs FRR"
+      ]
+     },
+     {
+      "name": "Mixing temperature",
+      "why": "Temperature changes solubility, viscosity and crystallisation speed during the short mixing moment.",
+      "sub": [
+       "Stream temperatures",
+       "Room vs controlled",
+       "Size vs temperature"
+      ]
+     },
+     {
+      "name": "Pump pulsation / flow stability",
+      "why": "Pulsing or drifting flow makes the ratio at the mixer wander, so one batch can contain particles made under different conditions.",
+      "sub": [
+       "Pump type",
+       "Flow trace stability",
+       "PDI vs pump setting"
+      ]
+     },
+     {
+      "name": "Channel clogging / fouling",
+      "why": "Build-up in the channel narrows it during a run, changing mixing and pressure until particles grow or the run stops.",
+      "sub": [
+       "Pressure rise over run",
+       "Run length before clog",
+       "Cleaning method"
+      ]
+     },
+     {
+      "name": "Hold time before TFF (ripening clock)",
+      "why": "Fresh particles can grow or crystallise while waiting; the clock starts at mixing, not at TFF.",
+      "sub": [
+       "Minutes mix-to-TFF",
+       "Size vs hold time",
+       "Temperature while waiting"
+      ]
+     },
+     {
+      "name": "Mixer geometry / channel size",
+      "why": "Channel shape and size set how fast and evenly streams mix; results from one mixer may not transfer to another.",
+      "sub": [
+       "Mixer type",
+       "Channel dimensions",
+       "Scale-up comparability"
+      ]
+     },
+     {
+      "name": "Which stream carries polymer / surfactant",
+      "why": "Stabiliser must reach the new particle surface quickly; putting it in the solvent or antisolvent stream can change coverage and size.",
+      "sub": [
+       "Polymer in which stream",
+       "Surfactant in which stream",
+       "Size by stream choice"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "TFF purification & concentration (CPPs)",
+    "prompt": "What about tangential flow filtration (TFF) could change the result?",
+    "causes": [
+     {
+      "name": "Transmembrane pressure (TMP)",
+      "why": "Higher TMP can raise flux but also compact particles/fouling layer on the membrane and stress the suspension; too low makes the step very long.",
+      "sub": [
+       "TMP setting",
+       "Flux over time",
+       "Size before vs after TFF"
+      ]
+     },
+     {
+      "name": "Crossflow rate / shear",
+      "why": "Crossflow sweeps the membrane and limits fouling, but high shear and repeated pumping can aggregate fragile particles.",
+      "sub": [
+       "Crossflow rate",
+       "Pump passes",
+       "Size vs crossflow"
+      ]
+     },
+     {
+      "name": "Number of diavolumes (DV)",
+      "why": "More diavolumes remove more solvent and free stabiliser; too few leaves solvent, too many can strip protection and lose drug.",
+      "sub": [
+       "DV count",
+       "Residual solvent",
+       "Free polymer/surfactant removed"
+      ]
+     },
+     {
+      "name": "Concentration factor / final concentration",
+      "why": "Concentrating raises particle crowding and viscosity, which can drive aggregation and fouling near the end of TFF.",
+      "sub": [
+       "Start vs final volume",
+       "Final mg/mL",
+       "Size vs concentration"
+      ]
+     },
+     {
+      "name": "Shear and air–liquid interface / foaming",
+      "why": "Foam and air interfaces can collect and aggregate particles and surfactant, changing size and recovery.",
+      "sub": [
+       "Foaming observed",
+       "Air in reservoir",
+       "Recovery after TFF"
+      ]
+     },
+     {
+      "name": "Time and temperature during TFF",
+      "why": "A long, warm TFF step gives particles time to grow or crystallise before drying.",
+      "sub": [
+       "TFF duration",
+       "Suspension temperature",
+       "Size vs TFF time"
+      ]
+     },
+     {
+      "name": "Stabiliser / polymer loss through membrane",
+      "why": "If protective polymer or surfactant passes into permeate, particles can lose protection and grow during or after TFF.",
+      "sub": [
+       "Polymer in permeate",
+       "Surfactant in permeate",
+       "Size after each DV"
+      ]
+     },
+     {
+      "name": "Membrane fouling / flux decay",
+      "why": "Fouling slows purification, lengthens the step and can trap particles, lowering yield and changing conditions mid-run.",
+      "sub": [
+       "Flux decay curve",
+       "Cleaning / reuse",
+       "Yield loss to membrane"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Drying & measurement",
+    "prompt": "What about drying, or how you measure, could change the result you see?",
+    "causes": [
+     {
+      "name": "Drying temperature vs wet Tg / collapse",
+      "why": "Drying above the wet glass transition or collapse temperature can fuse particles and trigger crystallisation; residual solvent lowers wet Tg.",
+      "sub": [
+       "Wet Tg estimate",
+       "Shelf / product temperature",
+       "Collapse seen in cake"
+      ]
+     },
+     {
+      "name": "Freezing rate / shelf temperature (if lyophilised)",
+      "why": "Freezing speed and shelf temperature set ice structure and concentration stress, which can aggregate particles before drying even starts.",
+      "sub": [
+       "Freezing rate",
+       "Shelf temperature",
+       "Size after freeze–thaw"
+      ]
+     },
+     {
+      "name": "Residual solvent / moisture",
+      "why": "Leftover solvent or water plasticises the amorphous drug, lowering Tg and speeding crystallisation during storage.",
+      "sub": [
+       "Residual solvent assay",
+       "Moisture (KF/LOD)",
+       "Tg of dried powder"
+      ]
+     },
+     {
+      "name": "DLS dilution medium and concentration",
+      "why": "Diluting for DLS can dissolve micelles, desorb stabiliser or change ionic strength, so measured size may not match the real suspension.",
+      "sub": [
+       "Dilution medium",
+       "Dilution factor",
+       "Size vs dilution"
+      ]
+     },
+     {
+      "name": "Filtration before measurement (pore / adsorption)",
+      "why": "Filtering can remove large particles you needed to see, or adsorb drug/polymer, making size and assay look better than reality.",
+      "sub": [
+       "Filter pore size",
+       "Filtered vs unfiltered",
+       "Recovery through filter"
+      ]
+     },
+     {
+      "name": "PXRD detection limit for crystals (LOD)",
+      "why": "PXRD only shows crystals above its detection limit: 'no peaks' means none detected by that method, not proof of zero crystals.",
+      "sub": [
+       "LOD with spiked crystals",
+       "Sample amount",
+       "DSC as second check"
+      ]
+     },
+     {
+      "name": "DSC Tg measurement conditions",
+      "why": "Heating rate, pan type and moisture change the measured Tg, so Tg values are only comparable under stated conditions.",
+      "sub": [
+       "Heating rate",
+       "Pan type",
+       "Moisture before DSC"
+      ]
+     },
+     {
+      "name": "Redispersion method / energy",
+      "why": "How you redisperse (shaking, vortex, sonication, time) decides the size you measure; gentle and harsh methods answer different questions.",
+      "sub": [
+       "Method and time",
+       "Energy input",
+       "Size vs method"
+      ]
+     },
+     {
+      "name": "Assay recovery / mass balance",
+      "why": "Without mass balance you cannot tell low loading from drug lost to membrane, walls, filter or permeate.",
+      "sub": [
+       "Drug in product + permeate + washes",
+       "Assay method",
+       "Recovery %"
       ]
      }
     ]

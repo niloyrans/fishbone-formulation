@@ -36,6 +36,7 @@ function chosenCount(){ return wizard.chosen.size + wizard.custom.length; }
 
 /* ---------- keyword matching (transparent, not AI) ---------- */
 const TEMPLATE_KEYWORDS = {
+  'anp-advanced':['microfluidic','tff','tangential flow','tangential flow filtration','diavolume','diavolumes','transmembrane','crossflow','flow rate ratio'],
   anp:['anp','amorphous nanoparticle','amorphous nanoparticles','nanoparticle','nanoparticles','redisperse','redispersion','lyophilise','lyophilize','antisolvent'],
   asd:['asd','amorphous solid dispersion','solid dispersion','spray drying','spray-drying','hot melt extrusion','hot-melt','extrusion','hpmcas','pvpva'],
   coamorphous:['co-amorphous','coamorphous','coformer','co-former'],
@@ -271,6 +272,11 @@ const MAP_STEPS={
   {key:'anp:mixing',name:'Mixing / precipitation',output:'Nanoparticle suspension',bones:[3]},
   {key:'anp:drying',name:'Solvent removal & drying',output:'Dried ANP powder',bones:[4]},
   {key:'anp:storage',name:'Storage & measurement',output:'Measured result',bones:[5]}]},
+ 'anp-advanced':{sequential:true,steps:[
+  {key:'anp-advanced:prepare',name:'Prepare materials + formulation',output:'Feed streams ready',bones:[0,1]},
+  {key:'anp-advanced:mixing',name:'Microfluidic mixing',output:'Fresh ANP suspension',bones:[2]},
+  {key:'anp-advanced:tff',name:'TFF purification / concentration',output:'Purified, concentrated ANP suspension',bones:[3]},
+  {key:'anp-advanced:drying',name:'Drying & measurement',output:'Dried ANP + measured result',bones:[4]}]},
  asd:{sequential:true,steps:[
   {key:'asd:prepare',name:'Prepare drug + polymer',output:'Drug + polymer ready',bones:[0,1]},
   {key:'asd:make',name:'Make ASD — spray drying OR hot-melt extrusion',output:'ASD powder / extrudate',bones:[2,3],alternatives:true},
@@ -845,8 +851,11 @@ function renderHome(){
     <button type="button" class="card ${wizard.templateId==='anp'?'sel':''}" data-template="anp">
       <span class="big">${esc(anp.name)} ${wizard.templateId==='anp'?'✓':''}</span>
       <p>${esc(anp.desc)}</p><p><strong>Start here if this is your work.</strong></p></button>
+    <button type="button" class="card ${wizard.templateId==='anp-advanced'?'sel':''}" data-template="anp-advanced">
+      <span class="big">${esc(templateById('anp-advanced').name)} ${wizard.templateId==='anp-advanced'?'✓':''}</span>
+      <p>${esc(templateById('anp-advanced').desc)}</p><p><strong>For microfluidic / TFF labs.</strong> New to ANP? Use the simple ANP card above.</p></button>
     <h3>Other systems</h3><div class="grid">`;
-    TEMPLATES.filter(t=>t.id!=='anp').forEach(t=>{
+    TEMPLATES.filter(t=>t.id!=='anp' && t.id!=='anp-advanced').forEach(t=>{
       h+=`<button type="button" class="card ${wizard.templateId===t.id?'sel':''}" data-template="${t.id}">
         <span class="big">${esc(t.name)} ${wizard.templateId===t.id?'✓':''}</span><p>${esc(t.desc)}</p></button>`;
     });
@@ -893,7 +902,7 @@ function renderHome(){
       <button class="btn plain" id="kwNo" type="button">No — keep my choices</button></div></div>`;
     }
     const noteLabel=wizard.mode==='goal'?'Small note (optional)':'Facts you already know (optional)';
-    const notePh=tpl.id==='anp'
+    const notePh=(tpl.id==='anp'||tpl.id==='anp-advanced')
       ? (wizard.mode==='goal'?'e.g. Also PDI below 0.3; zeta outside +30 / −30 mV (charge-stabilised systems; polymer-stabilised particles can be stable with lower |zeta|)':'e.g. Fresh suspension was 180 nm; after drying 650 nm. Two batches.')
       : (wizard.mode==='goal'?'e.g. Other targets that matter, in plain words':'e.g. What you observed: batch, date, result');
     h+=`<label for="noteInput">${noteLabel}</label>

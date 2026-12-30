@@ -30,9 +30,9 @@ vm.runInContext(appSrc, sandbox);
 const T = sandbox.window.FISHBONE_TEMPLATES, t = sandbox.__t;
 
 // counts
-assert.equal(T.length, 8, '8 templates');
-assert.equal(T.reduce((n,x)=>n+x.bones.length,0), 46, '46 bones');
-assert.equal(T.reduce((n,x)=>n+x.bones.reduce((m,b)=>m+b.causes.length,0),0), 196, '196 causes');
+assert.equal(T.length, 9, '9 templates');
+assert.equal(T.reduce((n,x)=>n+x.bones.length,0), 51, '51 bones');
+assert.equal(T.reduce((n,x)=>n+x.bones.reduce((m,b)=>m+b.causes.length,0),0), 235, '235 causes');
 assert.equal(T[0].id, 'anp', 'ANP first');
 // no duplicate bones/causes inside a template; every cause has why + sub-causes
 for (const tpl of T){
@@ -542,4 +542,47 @@ for (const tpl of T){
   assert.ok(!esvg.includes('NaN') && !esvg.includes('Infinity'), 'pilot all-empty svg finite');
 }
 
-console.log('All Fishbone validation checks passed: 8 templates, 46 bones, 196 causes.');
+// ---- ANP advanced (microfluidic + TFF): second template, beginner ANP unchanged ----
+{
+  const adv = T[1];
+  assert.equal(adv.id, 'anp-advanced', 'ANP advanced right after beginner ANP');
+  assert.equal(adv.name, 'ANP advanced — microfluidic + TFF', 'advanced name');
+  assert.equal(adv.short, 'ANP advanced', 'advanced short');
+  assert.deepEqual(adv.bones.map(b=>b.name),
+    ['Material attributes (CMAs)','Formulation variables','Microfluidic mixing (CPPs)',
+     'TFF purification & concentration (CPPs)','Drying & measurement'], 'advanced 5 bones');
+  assert.deepEqual(adv.bones.map(b=>b.causes.length), [7,7,8,8,9], 'advanced causes per bone');
+  const names = adv.bones.flatMap(b=>b.causes.map(c=>c.name)).join(' | ');
+  for (const s of ['Total flow rate (TFR)','Flow rate ratio (FRR)','Transmembrane pressure (TMP)',
+    'Number of diavolumes (DV)','PXRD detection limit for crystals (LOD)',
+    'Hold time before TFF (ripening clock)','Stabiliser / polymer loss through membrane',
+    'DLS dilution medium and concentration','Assay recovery / mass balance'])
+    assert.ok(names.includes(s), 'advanced cause present: '+s);
+  assert.ok(adv.goalIdeas.some(g=>g.includes('after TFF')), 'advanced goal ideas mention TFF');
+  assert.ok(adv.problemIdeas.some(g=>/clogging/.test(g)), 'advanced problem ideas mention clogging');
+  // process map: prepare -> mixing -> TFF -> drying/measurement
+  const d = diagramFor(adv);
+  const steps = t.mapSteps(d);
+  assert.deepEqual(steps.map(x=>x.name),
+    ['Prepare materials + formulation','Microfluidic mixing','TFF purification / concentration','Drying & measurement'],
+    'advanced map steps in order');
+  assert.equal(steps[0].bones.length, 2, 'advanced prepare holds materials+formulation');
+  assert.ok(t.buildMapSvg(d).includes('>Start<'), 'advanced map Start');
+  assert.ok(t.buildMapTxt(d).includes('TFF purification / concentration'), 'advanced map txt TFF step');
+  // keyword: microfluidic/TFF -> advanced; plain ANP -> beginner
+  let kw = t.freshWizard(); t.setWizard(kw);
+  let kp = t.keywordProposal('particles grow after tff purification problem');
+  assert.ok(kp && kp.templateId==='anp-advanced', 'TFF keyword proposes advanced: '+JSON.stringify(kp));
+  kp = t.keywordProposal('microfluidic channel clogging problem');
+  assert.ok(kp && kp.templateId==='anp-advanced', 'microfluidic keyword proposes advanced');
+  kw = t.freshWizard(); kw.templateId='tablet'; t.setWizard(kw);
+  kp = t.keywordProposal('amorphous nanoparticle particle size goal');
+  assert.ok(kp && kp.templateId==='anp', 'plain ANP keyword proposes beginner: '+JSON.stringify(kp));
+  // home card visible near ANP, not buried in Other systems
+  const app = readFileSync(root+'app.js','utf8');
+  assert.ok(app.includes('For microfluidic / TFF labs.'), 'advanced card labelled for microfluidic/TFF labs');
+  assert.ok(app.indexOf('data-template="anp-advanced"') < app.indexOf('<h3>Other systems</h3>'),
+    'advanced card before Other systems');
+}
+
+console.log('All Fishbone validation checks passed: 9 templates, 51 bones, 235 causes.');

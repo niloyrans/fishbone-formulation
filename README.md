@@ -25,8 +25,13 @@ in your own browser (see the optional copy-paste AI check below).
 - A **teaching tool**: every suggested cause explains in simple English why
   it might matter, with "look closer at" sub-causes.
 - **Formulation-first**: templates for amorphous nanoparticles (ANP),
-  amorphous solid dispersion (ASD), co-amorphous, nanocrystal/nanosuspension,
-  tablet, and capsule — plus a classic 6M template and a blank one.
+  ANP advanced for microfluidic/TFF labs, amorphous solid dispersion (ASD),
+  co-amorphous, nanocrystal/nanosuspension, tablet, and capsule — plus a
+  classic 6M template and a blank one. ANP gets extra focus: a simple
+  beginner template first, and an advanced 5-bone template (material
+  attributes, formulation variables, microfluidic mixing, TFF, and
+  drying & measurement) for labs using a fast mixer and tangential flow
+  filtration. Abbreviations are spelled out in plain English first.
 - **Private by design**: it runs entirely in your browser, with no account,
   server, or tracking. A fishbone is kept only if you tap **Save**, and then
   it is stored only in your browser's local storage on your device. The one
@@ -52,7 +57,8 @@ in your own browser (see the optional copy-paste AI check below).
 
 ## How to use (4 steps)
 
-1. **What are you making?** Pick a system — ANP is first — or Classic 6M /
+1. **What are you making?** Pick a system — ANP is first, ANP advanced
+   (microfluidic + TFF) second — or Classic 6M /
    Blank for anything else.
 2. **Your situation.** "I have a goal — before experiments" or
    "Something went wrong". Either way, the bones hold possible causes; only
@@ -139,6 +145,7 @@ answers are ideas to verify with your own lab data, not proof.
 | Template | Bones | Suggested causes |
 | --- | ---: | ---: |
 | Amorphous nanoparticles (ANP) — start here | 6 | 34 |
+| ANP advanced — microfluidic + TFF (for microfluidic/TFF labs) | 5 | 39 |
 | Amorphous solid dispersion (ASD) | 6 | 30 |
 | Co-amorphous | 6 | 30 |
 | Nanocrystal / nanosuspension | 6 | 30 |
