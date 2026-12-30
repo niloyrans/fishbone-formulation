@@ -1,14 +1,14 @@
 // Fishbone templates — starting ideas, not proof. Verify with your own lab data.
-// 9 templates, 51 bones, 236 suggested causes.
+// 9 templates, 51 bones, 234 suggested causes.
 window.FISHBONE_TEMPLATES = [
  {
   "id": "anp",
   "name": "Amorphous nanoparticles (ANP)",
   "short": "ANP",
-  "desc": "Drug-rich amorphous particles made by precipitation — high loading, redispersion is key.",
+  "desc": "Drug-rich amorphous particles made by precipitation (antisolvent method) — high loading, redispersion is key. Other ANP methods: use Blank/6M and rename bones.",
   "goalIdeas": [
    "Particle size after redispersion within my target (add your number + method)",
-   "Uniform particle size (low PDI)",
+   "Uniform particle size (low PDI (polydispersity index — size-distribution width))",
    "High drug loading with good recovery",
    "Particles stay amorphous (no crystals detected) after drying",
    "Redisperses to original size after storage"
@@ -27,25 +27,17 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Solubility in solvent vs antisolvent",
-      "why": "Precipitation needs a big solubility gap: dissolved in solvent, almost insoluble in antisolvent. A small gap gives weak supersaturation and larger particles.",
+      "why": "Precipitation needs drug dissolved in the solvent and much less soluble in the final mixed liquid, enough to become supersaturated under these conditions. A small gap gives weak supersaturation and larger particles. The polymer need not be in the same stream as the drug.",
       "sub": [
        "Solubility in each liquid",
        "Salt form"
       ]
      },
      {
-      "name": "Target drug loading",
-      "why": "High loading is a main reason for ANP, but less polymer per particle means less protection against growth and crystallisation.",
-      "sub": [
-       "Drug:polymer ratio",
-       "Recovery at that loading"
-      ]
-     },
-     {
       "name": "Tg & crystallisation tendency",
-      "why": "A low glass transition or fast-crystallising drug needs gentler drying/storage to stay amorphous.",
+      "why": "Glass transition temperature (Tg) and crystallisation tendency matter: a low-Tg or fast-crystallising drug, and the Tg of the actual mixture with residual liquid, affect mobility and how gently it must be dried/stored to stay amorphous.",
       "sub": [
-       "Pure-drug Tg",
+       "Pure-drug and mixture Tg",
        "Time to crystallise in suspension"
       ]
      },
@@ -73,7 +65,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Polymer type & grade / MW",
-      "why": "Polymer coats particles and can slow crystallisation; grade/MW change viscosity and how well it stays at the surface.",
+      "why": "Polymer coats particles and can slow crystallisation; grade and molecular weight (MW) change viscosity and how well it stays at the surface.",
       "sub": [
        "HPMCAS / PVPVA / HPMC type",
        "Viscosity grade"
@@ -81,15 +73,16 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Drug : polymer ratio",
-      "why": "Central trade-off: more polymer often means smaller, stabler particles but lower loading; too much can raise viscosity.",
+      "why": "Central trade-off and where target loading belongs: the dry drug:polymer ratio sets theoretical loading. More polymer often means smaller, stabler particles but lower loading; too much can raise viscosity. Compare target vs actual loading — actual can differ if drug or polymer is lost.",
       "sub": [
-       "Ratio range tried",
-       "Loading actually measured"
+       "Target vs actual loading",
+       "Ratio",
+       "Recovery at that loading"
       ]
      },
      {
       "name": "Surfactant type & HLB",
-      "why": "Poor surface fit gives weak protection. Above the CMC (concentration where surfactant forms micelles), micelles may dissolve drug. HLB (hydrophilic–lipophilic balance) alone is a weak guide for particle stabilisers.",
+      "why": "Poor surface fit gives weak protection. HLB (hydrophilic–lipophilic balance) and CMC (critical micelle concentration) are context-dependent descriptors, not universal selection rules; CMC varies with composition, salt and temperature. Above CMC, micelles may solubilise drug.",
       "sub": [
        "HLB value",
        "Micelle formation (CMC)"
@@ -119,7 +112,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Solvent type",
-      "why": "Must dissolve drug+polymer, mix with antisolvent, and be removable; each choice changes all three.",
+      "why": "Must dissolve the drug, mix with antisolvent, and be removable; polymer may be in either stream. Each choice changes all three.",
       "sub": [
        "Drug solubility in it",
        "Boiling point / removability"
@@ -180,11 +173,11 @@ window.FISHBONE_TEMPLATES = [
       ]
      },
      {
-      "name": "Hold time right after precipitation",
-      "why": "Extra time lets particles grow, coalesce or ripen before the next step.",
+      "name": "Hold / waiting time before solvent removal",
+      "why": "One clock from precipitation until solvent removal: extra waiting lets particles grow, coalesce or ripen. Record the whole interval and temperature — a hidden variable between batches.",
       "sub": [
-       "Hold time",
-       "Size vs time check"
+       "Time from mixing to solvent removal",
+       "Temperature while waiting"
       ]
      },
      {
@@ -193,14 +186,6 @@ window.FISHBONE_TEMPLATES = [
       "sub": [
        "Lab vs larger vessel",
        "Addition point"
-      ]
-     },
-     {
-      "name": "Waiting time before solvent removal",
-      "why": "Particles can grow while suspension waits — a hidden variable between batches.",
-      "sub": [
-       "Wait time",
-       "Temperature while waiting"
       ]
      }
     ]
@@ -290,15 +275,16 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "DLS medium & dilution",
-      "why": "Wrong dilution gives wrong size; keep identical dilution/medium for honest comparison.",
+      "why": "DLS (dynamic light scattering) size depends on dilution and medium; wrong dilution gives wrong size. Keep identical dilution/medium, temperature and viscosity settings for honest comparison. PDI (polydispersity index) describes distribution width.",
       "sub": [
-       "Dilution factor",
-       "Medium (water/buffer)"
+       "Dilution medium and factor",
+       "Temperature / viscosity setting",
+       "PDI (distribution width)"
       ]
      },
      {
       "name": "Filtration before DLS",
-      "why": "Filtering removes large particles and can hide a real problem instead of fixing it.",
+      "why": "Filtering before DLS (dynamic light scattering) removes large particles and can hide a real problem instead of fixing it.",
       "sub": [
        "Filter pore size",
        "Size before vs after filter"
@@ -314,10 +300,10 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Solid-state check (PXRD/DSC)",
-      "why": "Staying amorphous must be checked, not assumed. No crystal peaks/signals means none detected by that method — very small amounts can hide.",
+      "why": "Staying amorphous must be checked, not assumed. PXRD (powder X-ray diffraction) and DSC (differential scanning calorimetry): no crystal peaks/signals means none detected by that method — very small amounts can hide.",
       "sub": [
-       "PXRD peaks?",
-       "DSC melting / Tg"
+       "PXRD (powder X-ray diffraction) peaks?",
+       "DSC (differential scanning calorimetry) melting / Tg"
       ]
      },
      {
@@ -336,9 +322,9 @@ window.FISHBONE_TEMPLATES = [
   "id": "anp-advanced",
   "name": "ANP advanced — microfluidic + TFF",
   "short": "ANP advanced",
-  "desc": "For microfluidic/TFF labs: material, formulation, mixing, TFF and drying/measurement causes for amorphous nanoparticles. Suggestions to check, not proof.",
+  "desc": "For microfluidic mixing + TFF labs. CMA/CPP labels are possible causes to check, not confirmed critical — criticality must be shown with your own data.",
   "goalIdeas": [
-   "Particle size and PDI after redispersion within my target (add number + method)",
+   "Particle size and PDI (polydispersity index — size-distribution width) after redispersion within my target (add number + method)",
    "High drug loading with good recovery after TFF",
    "Particles stay amorphous (no crystals detected) after drying",
    "Redisperses to original size after drying and storage",
@@ -360,10 +346,11 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Drug glass/melting behaviour and crystallisation tendency (Tg/Tm)",
-      "why": "A low glass transition (Tg), low melting point (Tm) or fast-crystallising drug is harder to keep amorphous through mixing, TFF and drying.",
+      "why": "Crystallisation tendency and mixture Tg (glass transition temperature) affect mobility; low pure-drug Tg may contribute, but low melting point (Tm) alone does not prove poor glass-forming ability or instability. Residual liquid and process conditions matter too.",
       "sub": [
-       "Pure-drug Tg and Tm",
-       "Time to crystallise in suspension"
+       "Pure-drug Tg/Tm and mixture Tg",
+       "Crystallisation tendency",
+       "Residual liquid"
       ]
      },
      {
@@ -377,7 +364,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Surfactant type, HLB and CMC",
-      "why": "Surfactant can stabilise the new surface, but too little may not cover it and too much can form micelles that dissolve drug. HLB/CMC help compare surfactants, they do not pick one for you.",
+      "why": "Surfactant can stabilise the new surface, but too little may not cover it. HLB (hydrophilic–lipophilic balance) and CMC (critical micelle concentration) are contextual descriptors, not universal rules; CMC varies with composition, salt and temperature, and not every surfactant has a simple CMC. Micelles may solubilise drug.",
       "sub": [
        "HLB value",
        "Concentration vs CMC",
@@ -395,7 +382,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Solvent and antisolvent pair",
-      "why": "Precipitation needs drug dissolved in the solvent and almost insoluble in the antisolvent; the pair also sets how much solvent TFF must remove.",
+      "why": "Precipitation needs drug dissolved in the solvent and much less soluble in the final mixed liquid, enough to become supersaturated under these conditions. Solvent-removal demand also depends on recipe, flows and purification endpoint. Polymer need not be in the same stream as drug.",
       "sub": [
        "Solubility in each liquid",
        "Miscibility of the pair",
@@ -404,11 +391,11 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Membrane material and cut-off (MWCO)",
-      "why": "What passes depends on the size of each thing compared with the membrane cut-off (MWCO). A polymer bigger than the cut-off will not pass, so check drug and polymer in the permeate instead of assuming they pass.",
+      "why": "MWCO (molecular weight cut-off) is a nominal membrane rating, not a sharp molecular sieve. Polymer size, shape, interactions, solvent and membrane conditions affect what passes: some free polymer may pass and some may be retained. Measure drug/polymer in permeate and retentate rather than assuming. Do not equate Da/kDa with nanoparticle diameter.",
       "sub": [
-       "Membrane material",
-       "MWCO cut-off",
-       "Drug or polymer in permeate"
+       "MWCO nominal rating",
+       "Membrane + solvent compatibility",
+       "Drug/polymer in permeate and retentate"
       ]
      },
      {
@@ -428,7 +415,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Drug concentration in feed",
-      "why": "Higher drug concentration can raise loading and throughput, but also supersaturation, viscosity and the chance of growth or clogging.",
+      "why": "A more concentrated feed changes amount processed, supersaturation, viscosity and clogging chance. At the same dry drug-to-excipient ratio, higher feed concentration does not by itself raise theoretical dry drug loading; actual loading can change with selective loss or retention.",
       "sub": [
        "mg/mL in solvent stream",
        "Viscosity",
@@ -491,11 +478,11 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Total solids concentration",
-      "why": "More total solids can help yield and drying, but thicker suspensions can foul the channel/membrane and aggregate more easily.",
+      "why": "Feed total solids/viscosity can affect yield, fouling and aggregation. It is related to stream concentrations and flows — and different from post-TFF solids — so do not star it as a separate vote for the same mechanism as drug concentration/ratios.",
       "sub": [
-       "Total mg/mL",
-       "Viscosity",
-       "Fouling / flux decay"
+       "Feed total solids / viscosity",
+       "Post-TFF solids",
+       "Related: drug concentration and ratios"
       ]
      }
     ]
@@ -506,7 +493,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Total flow rate (TFR)",
-      "why": "Faster total flow usually means faster, more uniform mixing, but also higher pressure and less time before the next step; the effect depends on your mixer.",
+      "why": "Total flow rate changes mixing and residence time in a mixer-dependent way: higher flow can improve mixing for a particular mixer, but may shorten residence time or change regime, and raises pressure. Do not assume faster is always more uniform.",
       "sub": [
        "TFR setting",
        "Pressure at mixer",
@@ -602,11 +589,11 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Number of diavolumes (DV)",
-      "why": "More diavolumes remove more solvent and free stabiliser; too few leaves solvent, too many can strip protection and lose drug.",
+      "why": "One diavolume is wash-liquid volume relative to retained liquid volume (for constant-volume washing). More wash can clear things that pass the membrane, but need not clear a retained stabiliser, and may change stability or recovery. Diafiltration liquid composition (pH, salt, solvent, stabiliser) matters too.",
       "sub": [
-       "DV count",
-       "Residual solvent",
-       "Free polymer/surfactant removed"
+       "Diavolumes and washing mode",
+       "Wash liquid composition",
+       "Solvent/stabiliser in permeate"
       ]
      },
      {
@@ -647,11 +634,11 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Membrane fouling / flux decay",
-      "why": "Fouling slows purification, lengthens the step and can trap particles, lowering yield and changing conditions mid-run.",
+      "why": "Fouling is a possible mechanism and flux decay is a clue/sign, linked to TMP/crossflow — not automatically a separate cause. It slows purification, lengthens the step and can trap particles, lowering yield.",
       "sub": [
-       "Flux decay curve",
-       "Cleaning / reuse",
-       "Yield loss to membrane"
+       "Flux vs time (clue)",
+       "Related: TMP and crossflow",
+       "Particles/drug left in membrane/tubing"
       ]
      }
     ]
@@ -662,11 +649,11 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Drying temperature vs wet Tg / collapse",
-      "why": "Drying above the wet glass transition or collapse temperature can fuse particles and trigger crystallisation; residual solvent lowers wet Tg.",
+      "why": "Product temperature vs formulation wet Tg (glass transition of wet particles), Tg′ (glass transition of maximally freeze-concentrated solution, freeze-drying) and collapse temperature are different things. Exceeding them risks structural collapse/fusion; collapse is not proof of crystallisation. Spray drying and freeze-drying stresses differ — say which you use. Residual solvent lowers wet Tg.",
       "sub": [
-       "Wet Tg estimate",
-       "Shelf / product temperature",
-       "Collapse seen in cake"
+       "Product temperature",
+       "Wet Tg vs Tg′ vs collapse temperature",
+       "Spray-dry or freeze-dry?"
       ]
      },
      {
@@ -683,17 +670,17 @@ window.FISHBONE_TEMPLATES = [
       "why": "Leftover solvent or water plasticises the amorphous drug, lowering Tg and speeding crystallisation during storage.",
       "sub": [
        "Residual solvent assay",
-       "Moisture (KF/LOD)",
+       "Moisture (KF = Karl Fischer / loss on drying)",
        "Tg of dried powder"
       ]
      },
      {
       "name": "DLS dilution medium and concentration",
-      "why": "Diluting for DLS can dissolve micelles, desorb stabiliser or change ionic strength, so measured size may not match the real suspension.",
+      "why": "Diluting for DLS (dynamic light scattering) can dissolve micelles, desorb stabiliser or change ionic strength, so measured size/PDI (polydispersity index) may not match the real suspension. Sampling, dust/large aggregates and intensity bias matter.",
       "sub": [
-       "Dilution medium",
-       "Dilution factor",
-       "Size vs dilution"
+       "Dilution medium and factor",
+       "Viscosity / temperature setting",
+       "Representative sampling"
       ]
      },
      {
@@ -707,16 +694,16 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "PXRD detection limit for crystals (LOD)",
-      "why": "PXRD only shows crystals above its detection limit: 'no peaks' means none detected by that method, not proof of zero crystals.",
+      "why": "PXRD (powder X-ray diffraction) only shows crystals above its detection limit (LOD): “no peaks” means none detected by that method, not proof of zero crystals. LOD here is detection limit, not loss on drying.",
       "sub": [
-       "LOD with spiked crystals",
+       "Detection limit with spiked crystals",
        "Sample amount",
-       "DSC as second check"
+       "DSC (differential scanning calorimetry) as second check"
       ]
      },
      {
       "name": "DSC Tg measurement conditions",
-      "why": "Heating rate, pan type and moisture change the measured Tg, so Tg values are only comparable under stated conditions.",
+      "why": "DSC (differential scanning calorimetry) heating rate, pan type and moisture change measured Tg, so values are only comparable under stated conditions.",
       "sub": [
        "Heating rate",
        "Pan type",
@@ -733,11 +720,11 @@ window.FISHBONE_TEMPLATES = [
       ]
      },
      {
-      "name": "Assay recovery / mass balance",
-      "why": "Without mass balance you cannot tell low loading from drug lost to membrane, walls, filter or permeate.",
+      "name": "Incomplete recovery or assay bias (mass-balance check)",
+      "why": "Incomplete recovery or assay bias can look like low loading. Mass balance is the check that distinguishes them: drug in product, permeate, washes, membrane/tubing and filter. A selective assay also distinguishes intact drug from degradants.",
       "sub": [
        "Drug in product + permeate + washes",
-       "Assay method",
+       "Assay specificity / degradation",
        "Recovery %"
       ]
      }
@@ -1001,7 +988,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Storage temperature vs Tg",
-      "why": "Storing well below Tg (glass transition temperature) slows mobility; close to Tg, crystallisation accelerates. A rough rule of thumb is storing about 50 °C below Tg — check a source for your system, it is not a target.",
+      "why": "Storing well below Tg (glass transition temperature) slows mobility; close to Tg, crystallisation can accelerate. How far below is enough depends on formulation, humidity and time — there is no universal safe gap; check stability data for your system.",
       "sub": [
        "ASD Tg (DSC)",
        "Storage condition"
@@ -1025,7 +1012,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Amorphous–amorphous phase separation check",
-      "why": "Two Tg values or cloudy extrudate suggest drug-rich/polymer-rich domains, a stability warning. One Tg does not rule out small domains.",
+      "why": "Two Tg values may suggest drug-rich/polymer-rich domains, a stability warning. Cloudiness is nonspecific — bubbles, crystals or domains can scatter light — so it is not diagnostic alone. One Tg does not rule out small domains.",
       "sub": [
        "DSC: one or two Tg",
        "Microscopy"
@@ -1069,7 +1056,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Tg & crystallisation tendency",
-      "why": "Co-amorphous Tg is often lower than polymer ASD, so drug mobility/crystallisation risk is higher.",
+      "why": "Co-amorphous Tg is often different than polymer ASD, so drug mobility/crystallisation risk is higher.",
       "sub": [
        "Drug Tg",
        "Crystallisation speed"
@@ -1161,7 +1148,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Drug : coformer molar ratio",
-      "why": "A 1:1 molar ratio is a common starting point to screen, not an optimum: best Tg/stability may be 1:2, 2:1 or other — ratio changes everything.",
+      "why": "Ratio is governed by drug–coformer interactions and composition, not a universal starting ratio. Changing ratio can change Tg, stability and dissolution, so screen ratios rather than assuming one is right.",
       "sub": [
        "Ratios screened",
        "Highest Tg ratio"
@@ -1475,7 +1462,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Bead size, material & loading (wet milling)",
-      "why": "Bead size sets smallest achievable size; bead wear can contaminate product.",
+      "why": "Bead size affects attainable particle size and milling energy; it does not uniquely set a minimum size. Bead wear can contaminate product.",
       "sub": [
        "Bead µm/material",
        "Bead fill %"
@@ -1529,7 +1516,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Microbial / preservative (liquid products)",
-      "why": "Aqueous nanosuspension can support microbial growth; oral products need preservation, parenteral products need sterile manufacture.",
+      "why": "Aqueous nanosuspensions need suitable microbiological quality and stability; oral products do not all require a preservative, while parenteral products require sterility and appropriate controls.",
       "sub": [
        "Preservative",
        "Bioburden"
@@ -1615,7 +1602,7 @@ window.FISHBONE_TEMPLATES = [
       "name": "Large-particle tail (D90 / microscopy)",
       "why": "Mean size can hide few large crystals that drive ripening and affect performance; check distribution tail.",
       "sub": [
-       "D90/PDI",
+       "D90 (laser diffraction) vs DLS Z-average/PDI — different measures",
        "Microscopy/laser diffraction"
       ]
      },
@@ -1757,7 +1744,7 @@ window.FISHBONE_TEMPLATES = [
     "causes": [
      {
       "name": "Flowability (Carr index / Hausner ratio — tapped vs bulk density; flow rate)",
-      "why": "Poor flow = variable die fill = weight/content variation, worse at speed.",
+      "why": "Poor flow = variable die fill = weight/content variation, worse at speed. Carr index and Hausner ratio both derive from bulk/tapped density — related measures, not two unrelated causes.",
       "sub": [
        "Carr/Hausner (density-based flow indices)",
        "Angle of repose"
@@ -2017,7 +2004,7 @@ window.FISHBONE_TEMPLATES = [
      },
      {
       "name": "Shell moisture content",
-      "why": "Gelatin shells typically hold roughly 13–16% moisture (check your supplier specification), which plasticises the shell; too dry = brittle/crack, too wet = soft/sticky. HPMC typically holds much less, roughly 4–8%.",
+      "why": "Shell moisture depends on shell material, supplier specification, fill interactions and storage: too dry can mean brittle/cracked shells, too wet soft/sticky shells. Use your supplier specification, not a universal number.",
       "sub": [
        "Shell moisture",
        "Room RH"

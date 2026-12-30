@@ -8,7 +8,7 @@ before experiments:
 > **What one result do I want — or what one problem happened — what could
 > cause it, and what will I check first?**
 
-No account. No server. No tracking. No built-in AI. Your fishbones stay
+No account. No app backend. No analytics. No built-in AI. (Static hosting/browser/AI services may keep ordinary logs.) Your fishbones stay
 in your own browser (see the optional copy-paste AI check below).
 
 **Try it live:** https://niloyrans.github.io/fishbone-formulation/
@@ -31,9 +31,9 @@ in your own browser (see the optional copy-paste AI check below).
   beginner template first, and an advanced 5-bone template (material
   attributes, formulation variables, microfluidic mixing, TFF, and
   drying & measurement) for labs using a fast mixer and tangential flow
-  filtration. Abbreviations are spelled out in plain English first.
+  filtration. Common abbreviations (PDI, DLS, PXRD, DSC, MWCO) are spelled out where first used in ANP templates; CMA/CPP labels mean possible causes to check, not confirmed critical.
 - **Private by design**: it runs entirely in your browser, with no account,
-  server, or tracking. A fishbone is kept only if you tap **Save**, and then
+  app backend, or analytics. A fishbone is kept only if you tap **Save**, and then
   it is stored only in your browser's local storage on your device. The one
   exception is the optional AI check below, which works by copy-paste: only
   what you paste into that AI service goes there.
@@ -89,13 +89,13 @@ More than 5 stars gets a gentle reminder, never a block.
   Clearing browser data deletes them, so download the picture/list for
   anything you must keep. There is no account and no cloud copy.
 - Optional, later: **"Later: record what happened"** lets you mark a starred
-  cause *Mattered / Did not matter / Not sure* with a short note. It is a
+  cause *Observation: seemed to matter / seemed not to matter / Inconclusive* — an observation, not proof with a short note. It is a
   memory aid only — nothing automatic happens, and your lab notebook is
   enough if you prefer it.
 
-## Process map (input / output, optional)
+## Illustrative workflow map (optional)
 
-On the result screen, **Process map — input / output (optional)** shows the
+On the result screen, **Illustrative workflow map — confirm it matches your method (optional, collapsed by default)** shows the
 same chosen causes in step order: middle box is the step you do, the box
 below is possible causes acting here, and the box above is the output you get and can
 check. It uses your fishbone — there is nothing extra to fill. Step outputs
@@ -113,10 +113,7 @@ as areas to check after the sequence, never as fake process steps. Optional
 stages are labelled as such (for example tablet coating *if used*, and
 co-amorphous dissolution as a testing/evaluation stage).
 
-The map is a **suggested representation for thinking, not a validated
-manufacturing process**. It does not prove that steps happen in that order
-in your lab, and it is not a batch record or a substitute for your own
-process knowledge. If every bone is marked not applicable, the map says so
+The map is **illustrative only, not a validated manufacturing process**. It does not prove that steps happen in that order in your lab, selecting a cause does not choose a process, and it is not a batch record or a substitute for your own process knowledge. The same caveat is in the map picture, list and AI prompt. If every bone is marked not applicable, the map says so
 instead of drawing an empty sequence.
 
 ## Optional AI check (copy-paste)
@@ -128,8 +125,7 @@ nothing anywhere, and only what you paste goes to the AI service you choose,
 under that service's terms — so do not paste anything you would not share
 with it, and check the pasted text before sending.
 
-The prompt contains your head, chosen and unchosen causes, check-first
-stars, and the process map. By default, **all your notes are excluded** —
+The prompt contains your head, formulation, chosen and unchosen cause names/why/sub-causes, check-first stars, custom cause names, and the illustrative workflow map; you can preview the exact prompt first. By default, **all your notes and observation status are excluded** —
 both the general note and every “What happened” note — via the
 *Exclude all my notes* checkbox (ticked by default). Untick it only if you
 want your notes included, and check them first for confidential data or
@@ -144,7 +140,7 @@ answers are ideas to verify with your own lab data, not proof.
 
 | Template | Bones | Suggested causes |
 | --- | ---: | ---: |
-| Amorphous nanoparticles (ANP) — start here | 6 | 34 |
+| Amorphous nanoparticles (ANP) — start here | 6 | 32 |
 | ANP advanced — microfluidic + TFF (for microfluidic/TFF labs) | 5 | 40 |
 | Amorphous solid dispersion (ASD) | 6 | 30 |
 | Co-amorphous | 6 | 30 |
@@ -239,7 +235,7 @@ Issues and pull requests are welcome, especially:
 
 Please keep the scope: no DoE, no built-in AI or AI generation inside the
 tool (the optional AI check stays copy-paste, with the user pasting), no
-parameter-value forms, no accounts, no servers, no tracking. New features
+parameter-value forms, no accounts, no app backend, no analytics. New features
 must answer: *what decision does this help the user make, and what happens
 if we leave it out?*
 

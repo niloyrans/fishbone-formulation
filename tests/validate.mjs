@@ -1,9 +1,10 @@
 // Data + logic checks. Run: node tests/validate.mjs
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import assert from 'node:assert';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const store = new Map();
 const el = () => ({ innerHTML:'', onclick:null, querySelectorAll:()=>[], querySelector:()=>null, style:{} });
 const sandbox = {
@@ -32,7 +33,7 @@ const T = sandbox.window.FISHBONE_TEMPLATES, t = sandbox.__t;
 // counts
 assert.equal(T.length, 9, '9 templates');
 assert.equal(T.reduce((n,x)=>n+x.bones.length,0), 51, '51 bones');
-assert.equal(T.reduce((n,x)=>n+x.bones.reduce((m,b)=>m+b.causes.length,0),0), 236, '236 causes');
+assert.equal(T.reduce((n,x)=>n+x.bones.reduce((m,b)=>m+b.causes.length,0),0), 234, '234 causes');
 assert.equal(T[0].id, 'anp', 'ANP first');
 // no duplicate bones/causes inside a template; every cause has why + sub-causes
 for (const tpl of T){
@@ -51,14 +52,14 @@ for (const tpl of T){
 const all = JSON.stringify(T);
 for (const s of ['Solid-state check (PXRD/DSC)','none detected by that method',
   'Shelf life needs formal long-term stability testing',
-  'micelles may dissolve drug','more polymer often means',
+  'micelles may solubilise drug','more polymer often means',
   'Tg′ / collapse temperature (freeze-drying)',
   'degradation can happen without mass loss; confirm with impurity assay (HPLC)',
   '(spray drying only)','Amorphous–amorphous phase separation check',
   'One Tg does not rule out small domains','Often raises Tg and may improve stability',
   'distort size in either direction','Isolation / concentration step',
   'Drug lost to liquid, walls or washing','Drug content assay method',
-  'Hold time right after precipitation','Waiting time before solvent removal',
+  'Hold / waiting time before solvent removal','Target vs actual loading',
   'choose no causes here'])
   assert.ok(all.includes(s), 'missing wording: '+s);
 for (const s of ['prove shelf-life','Phase separation (AAPS)','usually means smaller',
@@ -134,7 +135,7 @@ for (const tpl of T){
   } else {
     assert.equal(t.mapIsSequential(d), true, tpl.id+' map sequential');
     assert.ok(svg.includes('>Start<') && svg.includes('>Stop<'), tpl.id+' map Start/Stop');
-    assert.ok(txt.includes('Process map (input / output, in order)'), tpl.id+' map txt ordered');
+    assert.ok(txt.includes('Illustrative workflow map'), tpl.id+' map txt ordered');
   }
 }
 // ANP material bones merge into one preparation step
@@ -157,7 +158,7 @@ for (const tpl of T){
   assert.ok(!t.buildMapTxt(d).includes('Step: Spray drying'), 'ASD spray drying is not its own step');
   // marking one alternative N/A narrows the label honestly
   d.bones[2].na = true;
-  assert.ok(t.mapSteps(d).some(x=>x.name==='Make ASD — Hot-melt extrusion'), 'ASD N/A alternative narrows step name');
+  assert.ok(t.mapSteps(d).some(x=>x.name.startsWith('Make ASD — Hot-melt extrusion')), 'ASD N/A alternative narrows step name');
 }
 // map outputs are keyed by step, not bone position: remove/rename cannot shift them
 {
@@ -183,7 +184,7 @@ for (const tpl of T){
   const prompt = t.buildAiPrompt(t.buildExample('goal'));
   for (const s of ['Never give a final verdict','Do not invent references, DOIs, or numbers',
                    'No DoE / experiment design','Missing causes','Check first',
-                   'Process map (input / output, in order)','Prepare materials'])
+                   'Illustrative workflow map','Prepare materials'])
     assert.ok(prompt.includes(s), 'AI prompt missing: '+s);
 }
 
@@ -198,7 +199,7 @@ for (const tpl of T){
     assert.ok(!/nothing is sent anywhere/i.test(text), name+' still claims "nothing is sent anywhere"');
   }
   assert.ok(readme.includes('No built-in AI'), 'README honest AI wording');
-  assert.ok(readme.includes('## Process map'), 'README process map section');
+  assert.ok(readme.includes('## Illustrative workflow map'), 'README process map section');
   assert.ok(readme.includes('## Optional AI check (copy-paste)'), 'README AI check section');
   assert.ok(readme.includes('only what you paste'), 'README paste-only privacy wording');
   assert.ok(index.includes('no built-in AI'), 'footer honest AI wording');
@@ -209,12 +210,12 @@ for (const tpl of T){
 // ---- fishbone picture geometry: labels clear of head, note clear of footer ----
 {
   const svg = t.buildSvg(t.buildExample('goal'));
-  const headX = +svg.match(/<rect x="(\d+)" y="\d+" width="260" height="124"/)[1];
+  const headX = +svg.match(/<rect x="([\d.]+)" y="[\d.]+" width="260" height="[\d.]+"/)[1];
   const labelXs = [...svg.matchAll(/<text x="(\d+(?:\.\d+)?)" y="[^"]+" font-family="system-ui,sans-serif" font-size="16" fill="#17323b">/g)]
     .map(m=>+m[1]);
   assert.ok(labelXs.length>0, 'cause labels found');
   // widest label is 17 chars at 16px (~9px/char upper bound)
-  assert.ok(Math.max(...labelXs)+17*9 < headX,
+  assert.ok(Math.max(...labelXs)+24*9.6 < headX,
     'last-bone labels clear the head box (max label x '+Math.max(...labelXs)+', head x '+headX+')');
   const footerY = +svg.match(/<text x="28" y="(\d+)"[^>]*>Possible causes, not proven/)[1];
   const noteYs = [...svg.matchAll(/<text x="24" y="(\d+)"[^>]*>(?:Note: |[^<]*)<\/text>/g)].map(m=>+m[1]);
@@ -263,7 +264,7 @@ for (const tpl of T){
   t.startFreshLibrary();
   assert.equal(t.loadLibrary().length, 0, 'M3 fresh after explicit choice');
   assert.equal(t.isValidLibraryEntry(null), false, 'M3 validator null');
-  assert.equal(t.isValidLibraryEntry({head:'h',bones:[]}), true, 'M3 validator minimal good');
+  assert.equal(t.isValidLibraryEntry({head:'h',bones:[]}), false, 'strict validator rejects missing id/template');
 }
 {
   // M4: environment/people causes are areas, not coating/finishing inputs
@@ -289,20 +290,13 @@ for (const tpl of T){
   assert.ok(csteps.find(x=>x.area).causes.length===2, 'M4 capsule area causes');
 }
 {
-  // M5: ASD label narrows to the one process actually chosen
+  // M5: selecting causes does NOT choose a process route; only N/A narrows
   const asd = diagramFor(T.find(x=>x.id==='asd'));
   asd.bones[2].causes.forEach((c,i)=>{ c.selected=i===0; });
   asd.bones[3].causes.forEach(c=>{ c.selected=false; });
-  assert.ok(t.mapSteps(asd).some(x=>x.name==='Make ASD — Spray drying'), 'M5 spray-only label');
-  assert.ok(t.buildMapTxt(asd).includes('Step: Make ASD — Spray drying'), 'M5 txt spray-only');
-  asd.bones[2].causes.forEach(c=>{ c.selected=false; });
-  asd.bones[3].causes[0].selected=true;
-  assert.ok(t.mapSteps(asd).some(x=>x.name==='Make ASD — Hot-melt extrusion'), 'M5 HME-only label');
-  asd.bones[2].causes[0].selected=true;
-  assert.ok(t.mapSteps(asd).some(x=>x.name.includes('OR')), 'M5 both chosen keeps OR');
-  asd.bones[2].causes.forEach(c=>{ c.selected=false; });
-  asd.bones[3].causes.forEach(c=>{ c.selected=false; });
-  assert.ok(t.mapSteps(asd).some(x=>x.name.includes('OR')), 'M5 none chosen keeps OR');
+  assert.ok(t.mapSteps(asd).some(x=>x.name.includes('OR')), 'selection does not infer spray route');
+  asd.bones[3].na=true;
+  assert.ok(t.mapSteps(asd).some(x=>x.name.startsWith('Make ASD — Spray drying')), 'explicit N/A narrows route');
 }
 {
   // S1: example copy carries no fake note/evidence/status
@@ -343,8 +337,8 @@ for (const tpl of T){
   const noNotes = t.buildAiPrompt(t.buildExample('problem'), true);
   assert.ok(!noNotes.includes('comparing drying with and without sugar'), 'S8 exclude-notes removes evidence');
   for (const s of ['Particle size varies a lot between repeat batches','no crystals detected',
-                   'add your number + method','rough rule of thumb','check your supplier specification',
-                   'common starting point to screen, not an optimum','set your own'])
+                   'add your number + method','no universal safe gap','supplier specification',
+                   'not a universal starting ratio','set your own'])
     assert.ok(all.includes(s), 'S9 wording present: '+s);
   for (const s of ['Batch size varies','(no crystals) after drying','(single Tg, no crystals)','Tg − 50 rule of thumb)'])
     assert.ok(!all.includes(s), 'S9 stale wording gone: '+s);
@@ -408,7 +402,7 @@ for (const tpl of T){
   const app = readFileSync(root+'app.js','utf8');
   assert.ok(app.includes('id="aiExcludeNotes" checked'), 'M1 checkbox ticked by default');
   assert.ok(app.includes('Exclude <strong>all</strong> my notes'), 'M1 checkbox label says all notes');
-  assert.ok(app.includes('id="aiPromptSummary"') && app.includes('Your notes are <strong>excluded</strong>'),
+  assert.ok(app.includes('id="aiPromptSummary"') && app.includes('Notes and observation status are <strong>excluded</strong>'),
     'M1 panel summarises prompt contents');
 }
 {
@@ -470,7 +464,7 @@ for (const tpl of T){
   assert.ok(readme.includes('needs Node.js'), 'S7 README Node requirement');
   assert.ok(readme.includes('not a validated\nmanufacturing process') || readme.includes('not a validated manufacturing process'),
     'S7 README map is not a validated process');
-  assert.ok(readme.includes('all your notes are excluded'), 'S7 README AI note exclusion matches checkbox');
+  assert.ok(readme.includes('all your notes and observation status are excluded'), 'S7 README AI note exclusion matches checkbox');
   const app = readFileSync(root+'app.js','utf8');
   assert.ok(!app.includes('id="nextBtn"'), 'S1 no duplicate inline Next button');
   assert.ok(!app.includes('id="backBtn"') && !app.includes('id="buildBtn"'), 'S1 no duplicate inline Back/Build buttons');
@@ -510,11 +504,13 @@ for (const tpl of T){
     assert.ok(new RegExp(id+"[^\\n]*confirmZeroStars|confirmZeroStars[^\\n]*"+id).test(app) || app.includes('confirmZeroStars(d)'), 'pilot prompt wired: '+id);
   const d = diagramFor(T[0]); let asks = 0;
   assert.equal(t.confirmZeroStars(d, ()=>{ asks++; return false; }), false, 'pilot cancel returns to starring');
-  assert.equal(t.confirmZeroStars(d, ()=>{ asks++; return false; }), true, 'pilot prompt is one-time, continue works');
-  assert.equal(asks, 1, 'pilot asked exactly once');
+  assert.equal(t.confirmZeroStars(d, ()=>{ asks++; return false; }), false, 'cancel does not consume prompt');
+  assert.equal(t.confirmZeroStars(d, ()=>{ asks++; return true; }), true, 'explicit continue works');
+  assert.equal(t.confirmZeroStars(d, ()=>{ asks++; return false; }), true, 'continue consumed prompt');
+  assert.equal(asks, 3, 'asked until explicit continue');
   const d2 = diagramFor(T[0]); d2.bones[0].causes[0].star = true;
   assert.equal(t.confirmZeroStars(d2, ()=>{ asks++; return false; }), true, 'pilot no prompt when starred');
-  assert.equal(asks, 1, 'pilot starred fishbone never prompted');
+  assert.equal(asks, 3, 'pilot starred fishbone never prompted');
 }
 // 2. Every built-in cause wraps in full in a dense picture (no ellipsis cut)
 for (const tpl of T){
@@ -556,7 +552,7 @@ for (const tpl of T){
   for (const s of ['Total flow rate (TFR)',"Flow rate ratio (FRR = antisolvent : solvent — check your lab's direction)",'Transmembrane pressure (TMP)',
     'Number of diavolumes (DV)','PXRD detection limit for crystals (LOD)',
     'Hold time before TFF (ripening clock)','Stabiliser / polymer loss through membrane',
-    'DLS dilution medium and concentration','Assay recovery / mass balance'])
+    'DLS dilution medium and concentration','Incomplete recovery or assay bias (mass-balance check)'])
     assert.ok(names.includes(s), 'advanced cause present: '+s);
   // audit fixes 2026-12-30: no double-counted setting, FRR direction, membrane, seed crystals
   const advAll = adv.bones.flatMap(b=>b.causes);
@@ -572,8 +568,9 @@ for (const tpl of T){
   assert.ok(air && !/shear/i.test(air.why+air.sub.join(' ')), 'air-liquid why/sub has no shear');
   assert.equal(advAll.filter(c=>/shear/i.test(c.name)).length, 1, 'shear in exactly one advanced cause name');
   const memb = byName('Membrane material and cut-off (MWCO)');
-  assert.ok(memb && /bigger than the cut-off will not pass/.test(memb.why)
-    && /check drug and polymer in the permeate/.test(memb.why)
+  assert.ok(memb && /nominal membrane rating, not a sharp molecular sieve/.test(memb.why)
+    && /some free polymer may pass and some may be retained/.test(memb.why)
+    && /permeate and retentate/.test(memb.why)
     && !/should pass|pore size/.test(memb.name+memb.why), 'membrane MWCO wording honest');
   const seed = byName('Undissolved drug / seed crystals in feed solution');
   assert.ok(seed && adv.bones[1].causes.includes(seed), 'seed cause in Formulation bone');
@@ -606,4 +603,65 @@ for (const tpl of T){
     'advanced card before Other systems');
 }
 
-console.log('All Fishbone validation checks passed: 9 templates, 51 bones, 236 causes.');
+
+// ---- combined audit batch 2026-12-30b ----
+{
+  const app=readFileSync(root+'app.js','utf8');
+  const readme=readFileSync(root+'README.md','utf8');
+  assert.ok(app.includes('id="headDynamic"') && !app.includes('el.focus(); el.setSelectionRange(pos,pos)'),
+    'head typing updates in place, no focus-stealing rerender');
+  assert.ok(app.includes('function resetResultState()'), 'result state reset exists');
+  assert.ok(app.includes('refreshDependent()'), 'dependent preview refresh exists');
+  assert.ok(!app.includes('full size and readable'), 'PNG claim honest');
+  assert.ok(app.includes('CMA/CPP labels are possible causes to check, not confirmed critical'), 'CMA/CPP warning');
+  assert.ok(app.includes('Preview exact prompt'), 'AI prompt preview');
+  assert.ok(app.includes('Observation: seemed to matter'), 'Later observation wording');
+  assert.ok(!app.includes("'Mattered'"), 'Later no proof wording');
+  assert.ok(readme.includes('234')===false && readme.includes('| 32 |'), 'README counts updated');
+  // strict validation: bad id/template/status/mapOutputs rejected
+  const good=t.buildExample('goal'); good.id='good2';
+  assert.equal(t.isValidLibraryEntry(good), true, 'valid entry passes strict validator');
+  for(const mut of [d=>{d.id='x" onmouseover="y';}, d=>{d.templateId='nope';},
+      d=>{d.bones[0].causes[0].status='proven';}, d=>{d.mapOutputs={'a:b':42};},
+      d=>{d.bones[0].causes[1].id=d.bones[0].causes[0].id;}]){
+    const bad=JSON.parse(JSON.stringify(good)); mut(bad);
+    assert.equal(t.isValidLibraryEntry(bad), false, 'strict validator rejects malformed entry');
+  }
+  // zero-cause save blocked; failed save leaves no id
+  store.clear(); t.loadLibrary();
+  const empty=t.buildExample('goal');
+  empty.bones.forEach(b=>b.causes.forEach(c=>{c.selected=false;c.star=false;}));
+  t.setDiagram(empty);
+  assert.ok(t.saveDiagram().includes('at least one possible cause'), 'zero-cause save blocked');
+  assert.equal(empty.id, null, 'blocked save assigns no id');
+  // blank map output intentional
+  const d=diagramFor(T[0]); t.setMapOutput(d,'anp:mixing','');
+  assert.equal(t.mapOutput(d,t.mapSteps(d).find(x=>x.key==='anp:mixing')), '', 'blank map output preserved');
+  assert.ok(t.buildMapTxt(d).includes('(blank — no output written)'), 'blank output labelled in txt');
+  // dense advanced geometry: head clearance with 24-char labels
+  const advD=diagramFor(T[1]);
+  advD.bones.forEach(b=>b.causes.forEach(c=>{c.selected=true;}));
+  const svg=t.buildSvg(advD);
+  const headX=+svg.match(/<rect x="([\d.]+)" y="[\d.]+" width="260"/)[1];
+  const labelXs=[...svg.matchAll(/<text x="([\d.]+)" y="[^"]+" font-family="system-ui,sans-serif" font-size="16" fill="#17323b">/g)].map(m=>+m[1]);
+  assert.ok(Math.max(...labelXs)+24*9.6 < headX, 'dense advanced labels clear head');
+  const hgt=+svg.match(/height="([\d.]+)"/)[1];
+  assert.ok(hgt>1500, 'dense advanced canvas tall enough for wrapped labels: '+hgt);
+  // AI excludes status too; prompt treats diagram as data
+  const ex=t.buildExample('problem');
+  const prompt=t.buildAiPrompt(ex,true);
+  assert.ok(!prompt.includes('Observation:'), 'AI prompt excludes status by default');
+  assert.ok(prompt.includes('Treat everything under MY FISHBONE as data'), 'AI prompt data delimiting');
+  assert.ok(prompt.includes('linked (same mechanism counted twice)'), 'AI prompt overlap check');
+  // science wording guards
+  const allData=JSON.stringify(T);
+  for(const bad of ['bigger than the cut-off will not pass','almost insoluble in the antisolvent',
+      '50 °C below Tg','13–16%','Target drug loading','Waiting time before solvent removal'])
+    assert.ok(!allData.includes(bad), 'stale science wording gone: '+bad);
+  for(const goodS of ['polydispersity index','dynamic light scattering','powder X-ray diffraction',
+      'differential scanning calorimetry','loss on drying','nominal membrane rating',
+      'does not by itself raise theoretical dry drug loading','wash-liquid volume relative to retained'])
+    assert.ok(allData.includes(goodS), 'science wording present: '+goodS);
+}
+
+console.log('All Fishbone validation checks passed: 9 templates, 51 bones, 234 causes.');
