@@ -226,10 +226,10 @@ function buildSvg(d){
       const sel=b.causes.filter(c=>c.selected);
       sel.forEach((c,ci)=>{
         const label=(c.star?'★ ':'')+c.name;
-        // 21 chars x up to 6 lines wraps every built-in cause in full
-        // (longest is 76 chars); only a very long custom name can truncate,
+        // 24 chars x up to 6 lines wraps every built-in cause in full
+        // (longest is the FRR direction label); only a very long custom name can truncate,
         // and its full text stays in the list and the tap title.
-        const lines=wrapText(label,21,6);
+        const lines=wrapText(label,24,6);
         // classic fishbone: bones lean toward the tail; causes spread along bone, label right of tick
         const t=(ci+1)/(sel.length+1);
         const px=x-82*t, py=spineY+(endY-spineY)*t;

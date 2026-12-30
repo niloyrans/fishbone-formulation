@@ -145,7 +145,7 @@ answers are ideas to verify with your own lab data, not proof.
 | Template | Bones | Suggested causes |
 | --- | ---: | ---: |
 | Amorphous nanoparticles (ANP) — start here | 6 | 34 |
-| ANP advanced — microfluidic + TFF (for microfluidic/TFF labs) | 5 | 39 |
+| ANP advanced — microfluidic + TFF (for microfluidic/TFF labs) | 5 | 40 |
 | Amorphous solid dispersion (ASD) | 6 | 30 |
 | Co-amorphous | 6 | 30 |
 | Nanocrystal / nanosuspension | 6 | 30 |

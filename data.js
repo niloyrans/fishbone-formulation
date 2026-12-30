@@ -1,5 +1,5 @@
 // Fishbone templates — starting ideas, not proof. Verify with your own lab data.
-// 9 templates, 51 bones, 235 suggested causes.
+// 9 templates, 51 bones, 236 suggested causes.
 window.FISHBONE_TEMPLATES = [
  {
   "id": "anp",
@@ -403,11 +403,11 @@ window.FISHBONE_TEMPLATES = [
       ]
      },
      {
-      "name": "TFF membrane material and pore size (MWCO)",
-      "why": "Membrane material and cut-off (MWCO/pore size) decide what passes through: solvent and free polymer/surfactant should pass, particles should stay.",
+      "name": "Membrane material and cut-off (MWCO)",
+      "why": "What passes depends on the size of each thing compared with the membrane cut-off (MWCO). A polymer bigger than the cut-off will not pass, so check drug and polymer in the permeate instead of assuming they pass.",
       "sub": [
        "Membrane material",
-       "MWCO / pore size",
+       "MWCO cut-off",
        "Drug or polymer in permeate"
       ]
      },
@@ -433,6 +433,15 @@ window.FISHBONE_TEMPLATES = [
        "mg/mL in solvent stream",
        "Viscosity",
        "Clogging frequency"
+      ]
+     },
+     {
+      "name": "Undissolved drug / seed crystals in feed solution",
+      "why": "Tiny undissolved drug crystals entering the mixer can act as seeds and grow into bigger crystals, making it look like the formulation failed when the feed was the problem.",
+      "sub": [
+       "Feed fully dissolved before mixing",
+       "Feed filtered before mixing",
+       "Visual / assay check of feed"
       ]
      },
      {
@@ -472,12 +481,12 @@ window.FISHBONE_TEMPLATES = [
       ]
      },
      {
-      "name": "Solvent : antisolvent ratio in feed",
-      "why": "This ratio sets final solvent content and supersaturation at mixing, which can change size, PDI and how much solvent TFF must remove.",
+      "name": "Final solvent % after mixing (result, not a setting)",
+      "why": "Final solvent % is the result of your flow rate ratio (FRR) and what is in each feed stream, not a separate setting. It affects supersaturation, size and PDI, and how much solvent TFF must remove. Do not star this and FRR as if they were two different causes.",
       "sub": [
-       "Ratio at mixer",
-       "Final solvent %",
-       "Size vs ratio"
+       "Final solvent % after mixing",
+       "Worked out from FRR + feed composition",
+       "Size vs final solvent %"
       ]
      },
      {
@@ -505,11 +514,11 @@ window.FISHBONE_TEMPLATES = [
       ]
      },
      {
-      "name": "Flow rate ratio (FRR)",
-      "why": "The ratio of antisolvent to solvent stream sets dilution and supersaturation at the mixing point, so it can strongly change size and PDI.",
+      "name": "Flow rate ratio (FRR = antisolvent : solvent — check your lab's direction)",
+      "why": "Here FRR means antisolvent flow divided by solvent flow. Labs and papers define FRR both ways, so always record the direction together with the value. FRR sets dilution and supersaturation at mixing, so it can strongly change size and PDI.",
       "sub": [
-       "FRR setting",
-       "Final solvent %",
+       "FRR value + direction recorded",
+       "Your lab's FRR definition",
        "Size vs FRR"
       ]
      },
@@ -610,11 +619,11 @@ window.FISHBONE_TEMPLATES = [
       ]
      },
      {
-      "name": "Shear and air–liquid interface / foaming",
-      "why": "Foam and air interfaces can collect and aggregate particles and surfactant, changing size and recovery.",
+      "name": "Air–liquid interface / foaming",
+      "why": "Foam and air surfaces in the reservoir and tubing can collect particles and surfactant, causing aggregation and loss, which changes size and recovery.",
       "sub": [
        "Foaming observed",
-       "Air in reservoir",
+       "Air in reservoir / tubing",
        "Recovery after TFF"
       ]
      },

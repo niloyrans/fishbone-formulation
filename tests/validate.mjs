@@ -32,7 +32,7 @@ const T = sandbox.window.FISHBONE_TEMPLATES, t = sandbox.__t;
 // counts
 assert.equal(T.length, 9, '9 templates');
 assert.equal(T.reduce((n,x)=>n+x.bones.length,0), 51, '51 bones');
-assert.equal(T.reduce((n,x)=>n+x.bones.reduce((m,b)=>m+b.causes.length,0),0), 235, '235 causes');
+assert.equal(T.reduce((n,x)=>n+x.bones.reduce((m,b)=>m+b.causes.length,0),0), 236, '236 causes');
 assert.equal(T[0].id, 'anp', 'ANP first');
 // no duplicate bones/causes inside a template; every cause has why + sub-causes
 for (const tpl of T){
@@ -521,7 +521,7 @@ for (const tpl of T){
   const d = diagramFor(tpl);
   d.bones.forEach(b=>b.causes.forEach(c=>{ c.selected = true; }));
   const svg = t.buildSvg(d);
-  const text = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m=>m[1].replace(/&amp;/g,'&')).join(' ').replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ');
+  const text = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m=>m[1].replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"')).join(' ').replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ');
   for (const b of tpl.bones) for (const c of b.causes)
     assert.ok(text.includes(c.name.replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ')), tpl.id+' label truncated in picture: '+c.name);
   assert.ok(!svg.includes('NaN') && !svg.includes('Infinity'), tpl.id+' dense svg finite');
@@ -551,13 +551,34 @@ for (const tpl of T){
   assert.deepEqual(adv.bones.map(b=>b.name),
     ['Material attributes (CMAs)','Formulation variables','Microfluidic mixing (CPPs)',
      'TFF purification & concentration (CPPs)','Drying & measurement'], 'advanced 5 bones');
-  assert.deepEqual(adv.bones.map(b=>b.causes.length), [7,7,8,8,9], 'advanced causes per bone');
+  assert.deepEqual(adv.bones.map(b=>b.causes.length), [7,8,8,8,9], 'advanced causes per bone');
   const names = adv.bones.flatMap(b=>b.causes.map(c=>c.name)).join(' | ');
-  for (const s of ['Total flow rate (TFR)','Flow rate ratio (FRR)','Transmembrane pressure (TMP)',
+  for (const s of ['Total flow rate (TFR)',"Flow rate ratio (FRR = antisolvent : solvent — check your lab's direction)",'Transmembrane pressure (TMP)',
     'Number of diavolumes (DV)','PXRD detection limit for crystals (LOD)',
     'Hold time before TFF (ripening clock)','Stabiliser / polymer loss through membrane',
     'DLS dilution medium and concentration','Assay recovery / mass balance'])
     assert.ok(names.includes(s), 'advanced cause present: '+s);
+  // audit fixes 2026-12-30: no double-counted setting, FRR direction, membrane, seed crystals
+  const advAll = adv.bones.flatMap(b=>b.causes);
+  const byName = n => advAll.find(c=>c.name===n);
+  assert.ok(!names.includes('Solvent : antisolvent ratio in feed'), 'old double-counted ratio cause gone');
+  const finalSolvent = byName('Final solvent % after mixing (result, not a setting)');
+  assert.ok(finalSolvent && /result of your flow rate ratio \(FRR\)/.test(finalSolvent.why)
+    && /Do not star this and FRR/.test(finalSolvent.why), 'final solvent % is result not setting');
+  const frr = byName("Flow rate ratio (FRR = antisolvent : solvent — check your lab's direction)");
+  assert.ok(frr && /define FRR both ways/.test(frr.why) && /record the direction/.test(frr.why), 'FRR direction warning');
+  assert.ok(!names.includes('Shear and air'), 'shear not duplicated in air-liquid cause');
+  const air = byName('Air–liquid interface / foaming');
+  assert.ok(air && !/shear/i.test(air.why+air.sub.join(' ')), 'air-liquid why/sub has no shear');
+  assert.equal(advAll.filter(c=>/shear/i.test(c.name)).length, 1, 'shear in exactly one advanced cause name');
+  const memb = byName('Membrane material and cut-off (MWCO)');
+  assert.ok(memb && /bigger than the cut-off will not pass/.test(memb.why)
+    && /check drug and polymer in the permeate/.test(memb.why)
+    && !/should pass|pore size/.test(memb.name+memb.why), 'membrane MWCO wording honest');
+  const seed = byName('Undissolved drug / seed crystals in feed solution');
+  assert.ok(seed && adv.bones[1].causes.includes(seed), 'seed cause in Formulation bone');
+  assert.ok(/seeds/.test(seed.why) && seed.sub.some(x=>/fully dissolved/.test(x))
+    && seed.sub.some(x=>/filtered/.test(x)), 'seed why/sub plain');
   assert.ok(adv.goalIdeas.some(g=>g.includes('after TFF')), 'advanced goal ideas mention TFF');
   assert.ok(adv.problemIdeas.some(g=>/clogging/.test(g)), 'advanced problem ideas mention clogging');
   // process map: prepare -> mixing -> TFF -> drying/measurement
@@ -585,4 +606,4 @@ for (const tpl of T){
     'advanced card before Other systems');
 }
 
-console.log('All Fishbone validation checks passed: 9 templates, 51 bones, 235 causes.');
+console.log('All Fishbone validation checks passed: 9 templates, 51 bones, 236 causes.');
