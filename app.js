@@ -163,9 +163,23 @@ function exampleCopy(mode){
 
 /* ---------- picture (SVG) ---------- */
 function wrapText(text, maxChars, maxLines){
-  const words=String(text||'').split(/\s+/).filter(Boolean); const lines=[]; let line='';
-  for(const w of words){
-    const word = w.length>maxChars ? w.slice(0,maxChars-1)+'…' : w;
+  // Break a single over-long word across lines instead of cutting it with
+  // an ellipsis (e.g. "tablet/capsule/granules"); ellipsis only if the
+  // whole text still exceeds maxLines (very long custom names).
+  const words=[];
+  for(const w of String(text||'').split(/\s+/).filter(Boolean)){
+    if(w.length<=maxChars) words.push(w);
+    else { let rest=w;
+      while(rest.length>maxChars){
+        let cut=rest.lastIndexOf('/',maxChars-1);
+        cut = cut>4 ? cut+1 : maxChars;
+        words.push(rest.slice(0,cut)); rest=rest.slice(cut);
+      }
+      if(rest) words.push(rest);
+    }
+  }
+  const lines=[]; let line='';
+  for(const word of words){
     if((line+' '+word).trim().length>maxChars){ if(line) lines.push(line); line=word; }
     else line=(line+' '+word).trim();
     if(lines.length===maxLines) break;
@@ -176,13 +190,17 @@ function wrapText(text, maxChars, maxLines){
   return lines.length?lines:[''];
 }
 function buildSvg(d){
-  const bones=d.bones;
-  const maxSel=Math.max(1,...bones.map(b=>b.na?0:b.causes.filter(c=>c.selected).length));
-  const colW=215, headW=260, left=100;
+  // Pilot fix: a bone with no chosen causes (or marked N/A) is hidden in the
+  // picture — an empty bone only confuses. It stays in Edit and in the list
+  // as "(none chosen)", so nothing is silently lost.
+  const bones=d.bones.map((b,i)=>({b,i})).filter(({b})=>!b.na && b.causes.some(c=>c.selected));
+  const hiddenCount=d.bones.length-bones.length;
+  const maxSel=Math.max(1,...bones.map(({b})=>b.causes.filter(c=>c.selected).length));
+  const colW=245, headW=260, left=100;
   // Extra gap before the head: last-bone cause labels extend right of their
   // tick and must never run underneath the head box.
   const width=Math.max(980, left+bones.length*colW+headW+90);
-  const half=160+maxSel*68, spineY=half+50;
+  const half=175+maxSel*72, spineY=half+50;
   const noteLines=d.note?wrapText('Note: '+d.note,118,3):[];
   const height=spineY+half+30+noteLines.length*16+64;
   const headX=width-headW-16, headY=spineY-62;
@@ -192,25 +210,30 @@ function buildSvg(d){
   s+=`<polygon points="18,${spineY-46} 18,${spineY+46} 74,${spineY}" fill="#99d5cf"/>`;
   s+=`<line x1="60" y1="${spineY}" x2="${headX-8}" y2="${spineY}" stroke="#17323b" stroke-width="3"/>`;
   s+=`<polygon points="${headX-8},${spineY-8} ${headX-8},${spineY+8} ${headX+4},${spineY}" fill="#17323b"/>`;
-  bones.forEach((b,i)=>{
-    const top=i%2===0, color=b.na?'#9ca3af':BONE_COLORS[i%BONE_COLORS.length];
-    const x=left+i*colW+105, endX=x-82, endY=top?spineY-half+70:spineY+half-70;
-    s+=`<line x1="${x}" y1="${spineY}" x2="${endX}" y2="${endY}" stroke="${color}" stroke-width="3" ${b.na?'stroke-dasharray="7 6"':''}/>`;
-    const nameLines=wrapText(b.name+(b.na?' (N/A)':''),17,3);
+  if(!bones.length)
+    s+=`<text x="${(left+headX)/2}" y="${spineY-24}" font-family="system-ui,sans-serif" font-size="16" fill="#5b7180" text-anchor="middle">No causes chosen yet — tap some causes and they will appear here.</text>`;
+  bones.forEach(({b,i},vi)=>{
+    const top=vi%2===0, color=BONE_COLORS[i%BONE_COLORS.length];
+    const x=left+vi*colW+115, endX=x-82, endY=top?spineY-half+70:spineY+half-70;
+    s+=`<line x1="${x}" y1="${spineY}" x2="${endX}" y2="${endY}" stroke="${color}" stroke-width="3"/>`;
+    const nameLines=wrapText(b.name,20,3);
     nameLines.forEach((ln,li)=>{
       const y=top?endY-14-(nameLines.length-1-li)*15:endY+24+li*15;
       s+=`<text x="${endX}" y="${y}" font-family="system-ui,sans-serif" font-size="16" font-weight="700" fill="${color}" text-anchor="middle">${esc(ln)}</text>`;
     });
-    if(!b.na){
+    {
       const sel=b.causes.filter(c=>c.selected);
       sel.forEach((c,ci)=>{
         const label=(c.star?'★ ':'')+c.name;
-        const lines=wrapText(label,17,3);
+        // 21 chars x up to 6 lines wraps every built-in cause in full
+        // (longest is 76 chars); only a very long custom name can truncate,
+        // and its full text stays in the list and the tap title.
+        const lines=wrapText(label,21,6);
         // classic fishbone: bones lean toward the tail; causes spread along bone, label right of tick
         const t=(ci+1)/(sel.length+1);
         const px=x-82*t, py=spineY+(endY-spineY)*t;
         s+=`<g class="svg-cause" data-svgstar="${c.id}"><title>Tap to ${c.star?'remove star from':'star'}: ${esc(c.name)}</title>`;
-        s+=`<rect x="${px}" y="${py-20}" width="195" height="40" fill="transparent"/>`;
+        s+=`<rect x="${px}" y="${py-Math.max(22,lines.length*9)}" width="232" height="${Math.max(44,lines.length*18)}" fill="transparent"/>`;
         s+=`<line x1="${px}" y1="${py}" x2="${px+28}" y2="${py}" stroke="${color}" stroke-width="1.6"/>`;
         lines.forEach((ln,li)=>{
           const y=py+5+(li-(lines.length-1)/2)*17;
@@ -228,7 +251,7 @@ function buildSvg(d){
   // Note lines sit well above the footer so the two never collide.
   let fy=height-52-(noteLines.length-1)*16;
   noteLines.forEach(ln=>{ s+=`<text x="24" y="${fy}" font-family="system-ui,sans-serif" font-size="12" fill="#5b7180">${esc(ln)}</text>`; fy+=16; });
-  s+=`<text x="28" y="${height-20}" font-family="system-ui,sans-serif" font-size="13.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first.</text>`;
+  s+=`<text x="28" y="${height-20}" font-family="system-ui,sans-serif" font-size="13.5" font-style="italic" fill="#5b7180">Possible causes, not proven. ★ = check first.${hiddenCount?' Bones with no chosen causes are hidden in this picture.':''}</text>`;
   s+='</svg>';
   return s;
 }
@@ -1107,6 +1130,21 @@ function bindHome(){
 
 /* ---------- rendering: result ---------- */
 let showLater=false, showEdit=false, showList=false, showMap=false, saveError='', pngError='', copied=false;
+let zeroStarPromptedFor=null;
+// Pilot fix: the student downloaded with no stars and never saw the step.
+// Ask once per fishbone at download/save; continuing without stars always
+// works, and cancelling returns the user to the star step. Never blocks.
+function confirmZeroStars(d, ask){
+  if(starredCauses(d).length || zeroStarPromptedFor===d) return true;
+  zeroStarPromptedFor=d;
+  const q='No check-first causes starred. Star some now, or continue without?\n\nOK = continue without stars\nCancel = go back and star some';
+  const go = ask ? ask(q) : (typeof confirm==='function' ? confirm(q) : true);
+  if(!go && typeof document!=='undefined'){
+    const el=document.querySelector('#starStep');
+    if(el && el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  return !!go;
+}
 let editWhyOpen=new Set(), editMoreOpen=new Set(), confirmRemoveBone=-1, confirmDeleteCause='';
 function guardLeave(action){
   if(!isDirty()){ action(); return; }
@@ -1142,14 +1180,23 @@ function renderResult(){
   <p class="note" id="renameHint" style="margin:4px 0 0">Tap the title above to rename this fishbone. The new name is kept only when you tap Save.</p>
   <p class="meta">${esc(d.formulation)} · ${d.mode==='goal'?'I have a goal':'Something went wrong'} · ${sel.length} causes chosen</p>
   <div class="done"><h2 style="margin-top:0">✓ Done — your fishbone is ready</h2>
-  <p>You do not need to add anything else. Download the picture or list — downloading works without saving.</p>
   ${stars.length
-    ? `<p>★ Check first (${stars.length}): <strong>${stars.map(x=>esc(x.cause.name)).join(' · ')}</strong></p>`
-    : `<p>You may star a few causes below to check first. 3 is a good start, any number is allowed, and skipping is fine.</p>`}
+    ? `<p>★ Check first (${stars.length}): <strong>${stars.map(x=>esc(x.cause.name)).join(' · ')}</strong></p>
+  <p>Download the picture or list below — downloading works without saving.</p>`
+    : `<p><strong>One last step below:</strong> star the causes you will check first, then download. Skipping is allowed — 0 stars is fine.</p>`}
   <p class="note">${d.id?(dirty?'You have unsaved changes. Leaving without Save loses them.':'Saved in this browser.')
                          :'Not saved yet. Leaving without Save loses this fishbone.'}
   This tool thinks about possible causes only — it does not design experiments (no DoE).</p>
   <button class="btn ghost" id="newBtn" type="button">+ Start a new fishbone</button></div>
+
+<section class="panel amber starstep" id="starStep"><h2 style="margin-top:0">★ Step: tap causes to star check-first (<span id="starCount">${stars.length}</span> starred)</h2>
+  <p><strong>Tap ☆ beside a cause to star it</strong> — or tap a cause in the picture below. Guide: 3 stars. Any number is allowed, including 0.
+  A star is not proof — it only says where to look first. You can also add your own causes in Edit below; customisation is yours.</p>
+  ${stars.length>5?'<div class="warn">Your shortlist is getting long. Can you really check all of these first? You may keep them — ★ still means “first”, not “everything”.</div>':''}
+  ${sel.length?sel.map(({bone,cause})=>
+    `<button type="button" class="star-pill ${cause.star?'on':''}" data-star="${cause.id}" aria-pressed="${cause.star}">${cause.star?'★':'☆'} ${esc(cause.name)} · ${esc(bone.name)}</button>`).join('')
+    :'<p class="note">No causes chosen yet. Open Edit below and tap some causes.</p>'}
+  </section>
 
   <div class="row" style="margin:6px 0"><button class="btn" id="enlargeTop" type="button">⛶ Enlarge picture</button>
   <span class="note">Picture text is small on this screen — enlarge it, or download the PNG: the downloaded picture is full size and readable.</span></div>
@@ -1164,14 +1211,6 @@ function renderResult(){
     <button class="btn plain" id="enlarge" type="button">Enlarge picture</button>
   </div>
 
-  <section class="panel amber"><h2 style="margin-top:0">★ Pick a few to check first (${stars.length} chosen)</h2>
-  <p>Tap ☆ beside causes you will look at first. 3 is a good start; any number is allowed, including none.
-  A star is not proof — it only says where to look first.</p>
-  ${stars.length>5?'<div class="warn">Your shortlist is getting long. Can you really check all of these first? You may keep them — ★ still means “first”, not “everything”.</div>':''}
-  ${sel.length?sel.map(({bone,cause})=>
-    `<button type="button" class="star-pill ${cause.star?'on':''}" data-star="${cause.id}" aria-pressed="${cause.star}">${cause.star?'★':'☆'} ${esc(cause.name)} · ${esc(bone.name)}</button>`).join('')
-    :'<p class="note">No causes chosen yet. Open Edit below and tap some causes.</p>'}
-  </section>
 
 
   <section class="panel"><h2 style="margin-top:0">Ask AI to check this (optional)</h2>
@@ -1319,9 +1358,9 @@ function bindResult(){
   $('#allBtn').onclick=()=>guardLeave(()=>{ diagram=null; view='home'; render(); });
   $('#newBtn').onclick=()=>guardLeave(()=>{ diagram=null; wizard=freshWizard(); view='home'; render(); });
   $('#titleInput').oninput=e=>{ d.title=e.target.value; d.titleManual=true; refreshSaveStatus(); };
-  $('#dlPng').onclick=()=>{ pngError=''; downloadPng(d,()=>{ pngError='The PNG picture could not be made in this browser. Try “Picture for editing (SVG)” instead.'; renderResult(); }); };
-  $('#dlSvg').onclick=()=>downloadSvg(d);
-  $('#dlTxt').onclick=()=>downloadTxt(d);
+  $('#dlPng').onclick=()=>{ if(!confirmZeroStars(d)) return; pngError=''; downloadPng(d,()=>{ pngError='The PNG picture could not be made in this browser. Try “Picture for editing (SVG)” instead.'; renderResult(); }); };
+  $('#dlSvg').onclick=()=>{ if(confirmZeroStars(d)) downloadSvg(d); };
+  $('#dlTxt').onclick=()=>{ if(confirmZeroStars(d)) downloadTxt(d); };
   const openEnlarge=()=>{
     showModal(`<h2>${esc(d.head)}</h2><div class="picwrap">${buildSvg(d)}</div>
       <p class="note">Scroll sideways to see the whole picture.</p>
@@ -1365,9 +1404,9 @@ function bindResult(){
 
   $('#mapToggle').onclick=()=>{ showMap=!showMap; renderResult(); };
   const dmp=$('#dlMapPng');
-  if(dmp) dmp.onclick=()=>downloadPng(d,()=>{ pngError='The map PNG could not be made in this browser. Try “Map for editing (SVG)” instead.'; renderResult(); },buildMapSvg(d),'-process-map');
+  if(dmp) dmp.onclick=()=>{ if(!confirmZeroStars(d)) return; downloadPng(d,()=>{ pngError='The map PNG could not be made in this browser. Try “Map for editing (SVG)” instead.'; renderResult(); },buildMapSvg(d),'-process-map'); };
   const dms=$('#dlMapSvg');
-  if(dms) dms.onclick=()=>downloadBlob(new Blob([buildMapSvg(d)],{type:'image/svg+xml'}),safeFilename(d)+'-process-map.svg');
+  if(dms) dms.onclick=()=>{ if(confirmZeroStars(d)) downloadBlob(new Blob([buildMapSvg(d)],{type:'image/svg+xml'}),safeFilename(d)+'-process-map.svg'); };
   app.querySelectorAll('[data-mapout]').forEach(i=>{ i.oninput=()=>{
     setMapOutput(d,i.dataset.mapout,i.value); refreshSaveStatus();
   }; });
@@ -1440,6 +1479,7 @@ function bindResult(){
     d.bones.push({key:'custom:'+uid(),name:'New bone',prompt:'Rename this bone to a group of possible causes.',na:false,causes:[]});
     renderResult(); };
   $('#saveBtn').onclick=()=>{
+    if(!confirmZeroStars(d)) return;
     saveError=saveDiagram(); renderResult();
   };
 }

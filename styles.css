@@ -71,3 +71,6 @@ pre.list{white-space:pre-wrap;background:#f8fafc;border:1px solid var(--line);bo
 
 .saveerror{color:var(--red);font-weight:700}
 .wizardbar{z-index:19}
+.panel.starstep{border:3px solid var(--amber);background:#fff7e6;box-shadow:0 2px 10px rgba(180,83,9,.15)}
+.panel.starstep h2{font-size:1.25rem}
+.panel.starstep .star-pill{min-height:44px;font-size:1rem;padding:10px 15px}

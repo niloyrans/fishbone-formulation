@@ -23,7 +23,7 @@ vm.createContext(sandbox);
 vm.runInContext(readFileSync(root+'data.js','utf8'), sandbox);
 const appSrc = readFileSync(root+'app.js','utf8') +
   '\n;globalThis.__t={buildSvg,buildTxt,buildExample,keywordProposal,solutionWarning,saveDiagram,loadLibrary,duplicateDiagram,queueDelete,starredCauses,selectedCauses,' +
-  'buildMapSvg,buildMapTxt,renameDiagram,mapSteps,mapOutput,setMapOutput,mapIsSequential,buildAiPrompt,startFreshLibrary,exampleCopy,isValidLibraryEntry,' +
+  'buildMapSvg,buildMapTxt,renameDiagram,mapSteps,mapOutput,setMapOutput,mapIsSequential,buildAiPrompt,startFreshLibrary,exampleCopy,isValidLibraryEntry,confirmZeroStars,' +
   'getLibraryError:()=>libraryError,getDeleteError:()=>deleteError,getView:()=>view,' +
   'setDiagram:d=>{diagram=d;},getDiagram:()=>diagram,setWizard:w=>{wizard=w;},freshWizard,templateById};';
 vm.runInContext(appSrc, sandbox);
@@ -496,6 +496,50 @@ for (const tpl of T){
   assert.equal(t.loadLibrary().length, 0, 'M3 delete works after failure clears');
   assert.equal(t.getDeleteError(), '', 'M3 delete error cleared on new attempt');
   store.clear(); t.startFreshLibrary();
+}
+
+// ---- pilot fixes: stars unmissable, no label truncation, empty bones hidden ----
+// 1. Star step is before downloads, with live count; zero-star prompt once only
+{
+  const app = readFileSync(root+'app.js','utf8');
+  assert.ok(app.includes('★ Step: tap causes to star check-first'), 'pilot star step heading');
+  assert.ok(app.includes('id="starCount"'), 'pilot live star count');
+  assert.ok(app.indexOf('id="starStep"') < app.indexOf('id="dlPng"'), 'pilot star step before download area');
+  assert.ok(app.includes('No check-first causes starred. Star some now, or continue without?'), 'pilot zero-star prompt wording');
+  for (const id of ['dlPng','dlSvg','dlTxt','saveBtn'])
+    assert.ok(new RegExp(id+"[^\\n]*confirmZeroStars|confirmZeroStars[^\\n]*"+id).test(app) || app.includes('confirmZeroStars(d)'), 'pilot prompt wired: '+id);
+  const d = diagramFor(T[0]); let asks = 0;
+  assert.equal(t.confirmZeroStars(d, ()=>{ asks++; return false; }), false, 'pilot cancel returns to starring');
+  assert.equal(t.confirmZeroStars(d, ()=>{ asks++; return false; }), true, 'pilot prompt is one-time, continue works');
+  assert.equal(asks, 1, 'pilot asked exactly once');
+  const d2 = diagramFor(T[0]); d2.bones[0].causes[0].star = true;
+  assert.equal(t.confirmZeroStars(d2, ()=>{ asks++; return false; }), true, 'pilot no prompt when starred');
+  assert.equal(asks, 1, 'pilot starred fishbone never prompted');
+}
+// 2. Every built-in cause wraps in full in a dense picture (no ellipsis cut)
+for (const tpl of T){
+  const d = diagramFor(tpl);
+  d.bones.forEach(b=>b.causes.forEach(c=>{ c.selected = true; }));
+  const svg = t.buildSvg(d);
+  const text = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m=>m[1].replace(/&amp;/g,'&')).join(' ').replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ');
+  for (const b of tpl.bones) for (const c of b.causes)
+    assert.ok(text.includes(c.name.replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ')), tpl.id+' label truncated in picture: '+c.name);
+  assert.ok(!svg.includes('NaN') && !svg.includes('Infinity'), tpl.id+' dense svg finite');
+}
+// 3. Empty / N/A bones hidden in picture, kept honest in list
+{
+  const d = diagramFor(T[0]);
+  d.bones.forEach((b,bi)=>b.causes.forEach(c=>{ c.selected = bi===0; }));
+  const svg = t.buildSvg(d), txt = t.buildTxt(d);
+  assert.ok(svg.includes('Drug'), 'pilot chosen bone shown');
+  assert.ok(!svg.includes('Storage'), 'pilot empty Storage bone hidden in picture');
+  assert.ok(svg.includes('Bones with no chosen causes are hidden'), 'pilot hidden bones disclosed in footer');
+  assert.ok(txt.includes('(none chosen)'), 'pilot empty bone kept in list as none chosen');
+  const empty = diagramFor(T[0]);
+  empty.bones.forEach(b=>b.causes.forEach(c=>{ c.selected = false; }));
+  const esvg = t.buildSvg(empty);
+  assert.ok(esvg.includes('No causes chosen yet'), 'pilot all-empty picture message');
+  assert.ok(!esvg.includes('NaN') && !esvg.includes('Infinity'), 'pilot all-empty svg finite');
 }
 
 console.log('All Fishbone validation checks passed: 8 templates, 46 bones, 196 causes.');
